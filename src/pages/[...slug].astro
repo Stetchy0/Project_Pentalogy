@@ -1,0 +1,177 @@
+﻿---
+import { getCollection, render } from 'astro:content';
+import WikiLayout from '../layouts/WikiLayout.astro';
+
+export async function getStaticPaths() {
+  const romanRegex = /^(?=[ivxlcdm]+$)m{0,4}(cm|cd|d?c{0,3})(xc|xl|l?x{0,3})(ix|iv|v?i{0,3})$/i;
+  const formatLabel = (str: string) => {
+    const minor = new Set(['and', 'or', 'the', 'of', 'in', 'on', 'at', 'to', 'for', 'a', 'an']);
+    return str
+      .replace(/[-_]+/g, ' ')
+      .replace(/\s+/g, ' ')
+      .trim()
+      .split(' ')
+      .map((word, idx) => {
+        const lower = word.toLowerCase();
+        if (lower === 'ost') return 'OST';
+        if (romanRegex.test(word) && !(idx > 0 && lower === 'i')) return word.toUpperCase();
+        if (idx > 0 && minor.has(lower)) return lower;
+        return word.charAt(0).toUpperCase() + word.slice(1);
+      })
+      .join(' ');
+  };
+
+  const wikiEntries = await getCollection('wiki');
+  return wikiEntries
+    .filter((entry) => !/^index(\.md)?$/i.test(entry.id))
+    .map((entry) => {
+      const cleanId = entry.id.replace(/\.md$/i, '');
+      const cleanSlug = cleanId
+        .split('/')
+        .map((segment) => segment.trim().toLowerCase().replace(/\s+/g, '-'))
+        .join('/');
+
+      const rawSegment = cleanId.split('/').pop() || cleanId;
+      const pageTitle = entry.data?.title || formatLabel(rawSegment);
+
+      return {
+        params: { slug: cleanSlug },
+        props: { entry, pageTitle },
+      };
+    });
+}
+
+const { entry, pageTitle } = Astro.props;
+const { Content, headings } = await render(entry);
+const tocHeadings = headings.filter((h) => h.depth >= 1 && h.depth <= 4);
+---
+
+<WikiLayout title={`${pageTitle} - Project Pentalogy`}>
+  <div class={`wiki-page-layout ${tocHeadings.length > 1 ? 'has-toc' : ''}`}>
+    <article class="wiki-article">
+      <h1>{pageTitle}</h1>
+      <Content />
+    </article>
+
+    {tocHeadings.length > 1 && (
+      <aside class="chapter-toc" aria-label="Chapters">
+        <div class="toc-inner">
+          <div class="toc-title">Chapters / Sections</div>
+          <ul class="toc-list">
+            {tocHeadings.map((h) => (
+              <li class={`toc-item depth-${h.depth}`}>
+                <a href={`#${h.slug}`} class="toc-link" data-slug={h.slug}>
+                  {h.text}
+                </a>
+              </li>
+            ))}
+          </ul>
+        </div>
+      </aside>
+    )}
+  </div>
+</WikiLayout>
+<script>
+  if (window.location.pathname.toLowerCase().startsWith('/text/')) {
+    document.querySelectorAll('.wiki-article a').forEach((link) => {
+      link.replaceWith(document.createTextNode(link.textContent || ''));
+    });
+  }
+</script>
+
+<script>
+  const tocLinks = Array.from(document.querySelectorAll('.toc-link')) as HTMLAnchorElement[];
+  const headingEls = tocLinks
+    .map((link) => document.getElementById(link.dataset.slug || ''))
+    .filter((el): el is HTMLElement => el !== null);
+
+  if (tocLinks.length > 0 && headingEls.length > 0) {
+    const updateActive = () => {
+      let currentId = headingEls[0].id;
+      for (const el of headingEls) {
+        if (el.getBoundingClientRect().top <= 120) {
+          currentId = el.id;
+        } else {
+          break;
+        }
+      }
+      tocLinks.forEach((link) => {
+        link.classList.toggle('active', link.dataset.slug === currentId);
+      });
+    };
+
+    window.addEventListener('scroll', updateActive, { passive: true });
+    updateActive();
+  }
+</script>
+
+<style>
+  :global(html) {
+    scroll-behavior: smooth;
+  }
+  .wiki-page-layout.has-toc {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) 230px;
+    gap: 2.5rem;
+    align-items: start;
+  }
+  @media (max-width: 1120px) {
+    .wiki-page-layout.has-toc {
+      grid-template-columns: 1fr;
+    }
+  }
+  .chapter-toc {
+    position: sticky;
+    top: 1.5rem;
+    max-height: calc(100vh - 3rem);
+    overflow-y: auto;
+    background: #16161b;
+    border: 1px solid #282832;
+    border-radius: 8px;
+    padding: 0.9rem 0.85rem;
+  }
+  .toc-title {
+    font-size: 0.78rem;
+    font-weight: 700;
+    text-transform: uppercase;
+    letter-spacing: 0.06em;
+    color: #9aa0a6;
+    margin-bottom: 0.6rem;
+    padding-bottom: 0.4rem;
+    border-bottom: 1px solid #282832;
+  }
+  .toc-list {
+    list-style: none;
+    margin: 0;
+    padding: 0;
+  }
+  .toc-item {
+    margin-bottom: 0.2rem;
+  }
+  .toc-item.depth-2 {
+    padding-left: 0.6rem;
+  }
+  .toc-item.depth-3 {
+    padding-left: 1.2rem;
+  }
+  .toc-link {
+    display: block;
+    font-size: 0.8rem;
+    color: #a6accd;
+    padding: 0.2rem 0.4rem;
+    border-radius: 4px;
+    line-height: 1.35;
+  }
+  .toc-link:hover {
+    background: #1f1f27;
+    color: #fff;
+    text-decoration: none;
+  }
+  .toc-link.active {
+    background: rgba(122, 162, 247, 0.16);
+    color: #7aa2f7;
+    font-weight: 600;
+  }
+</style>
+
+

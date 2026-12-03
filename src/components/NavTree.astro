@@ -1,0 +1,68 @@
+﻿---
+const { node, currentPath } = Astro.props;
+
+const folderNames = Object.keys(node.folders).sort((a, b) => a.localeCompare(b));
+const pages = [...node.pages].sort((a, b) => a.title.localeCompare(b.title));
+
+const containsCurrent = (n: any): boolean => {
+  if (n.pages.some((p: any) => p.url === currentPath)) return true;
+  return Object.values(n.folders).some((sub: any) => containsCurrent(sub));
+};
+---
+
+{folderNames.map((folderName) => {
+  const childNode = node.folders[folderName];
+  const isOpen = containsCurrent(childNode);
+  return (
+    <details class="nav-group" open={isOpen}>
+      <summary class="nav-summary">{folderName}</summary>
+      <div class="nav-children">
+        <Astro.self node={childNode} currentPath={currentPath} />
+      </div>
+    </details>
+  );
+})}
+
+{pages.length > 0 && (
+  <ul class="nav-list">
+    {pages.map((page: any) => {
+      const isCurrentPage = currentPath === page.url;
+      const hasHeadings = page.headings && page.headings.length > 0;
+      return (
+        <li class="nav-item" data-label={page.title.toLowerCase()}>
+          {hasHeadings ? (
+            <details class="page-sub-group" open={isCurrentPage}>
+              <summary class="page-sub-summary">
+                <a
+                  href={page.url}
+                  class={`nav-link ${isCurrentPage ? 'active' : ''}`}
+                >
+                  {page.title}
+                </a>
+              </summary>
+              <ul class="sub-heading-list">
+                {page.headings.map((h: any) => (
+                  <li
+                    class={`sub-heading-item depth-${h.depth}`}
+                    data-label={h.text.toLowerCase()}
+                  >
+                    <a href={`${page.url}#${h.slug}`} class="sub-heading-link">
+                      {h.text}
+                    </a>
+                  </li>
+                ))}
+              </ul>
+            </details>
+          ) : (
+            <a
+              href={page.url}
+              class={`nav-link ${isCurrentPage ? 'active' : ''}`}
+            >
+              {page.title}
+            </a>
+          )}
+        </li>
+      );
+    })}
+  </ul>
+)}

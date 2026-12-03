@@ -1,0 +1,697 @@
+﻿---
+import fs from 'node:fs';
+import path from 'node:path';
+import Papa from 'papaparse';
+import { getCollection, render } from 'astro:content';
+import WikiLayout from '../layouts/WikiLayout.astro';
+
+export async function getStaticPaths() {
+  const coreCsvPath = path.resolve('./src/data/Character_Core_Data.csv');
+  const relCsvPath = path.resolve('./src/data/Character_Relationships_Data.csv');
+
+  const coreData = Papa.parse(fs.readFileSync(coreCsvPath, 'utf-8'), {
+    header: true,
+    skipEmptyLines: true, transformHeader: (h: string) => h.trim().toLowerCase(),
+  }).data;
+
+  const relData = Papa.parse(fs.readFileSync(relCsvPath, 'utf-8'), {
+    header: true,
+    skipEmptyLines: true, transformHeader: (h: string) => h.trim().toLowerCase(),
+  }).data;
+
+  const bioEntries = await getCollection('bios');
+  const wikiEntries = await getCollection('wiki');
+
+  // Build lookup dictionary of exact page names (including apostrophes) -> Astro URLs
+  const linkLookup = new Map<string, string>();
+  coreData.forEach((r: any) => {
+    const n = r.character?.trim();
+    if (n) linkLookup.set(n.toLowerCase(), '/' + n.toLowerCase().replace(/\s+/g, '-'));
+  });
+
+  wikiEntries
+    .filter((w) => !/^index(\.md)?$/i.test(w.id))
+    .forEach((w) => {
+      const cleanId = w.id.replace(/\.md$/i, '');
+      const url = '/' + cleanId.split('/').map((s) => s.trim().toLowerCase().replace(/\s+/g, '-')).join('/');
+
+      if (w.filePath) {
+        const exactName = path.parse(w.filePath).name.trim();
+        if (exactName) {
+          linkLookup.set(exactName.toLowerCase(), url);
+          linkLookup.set(exactName.toLowerCase().replace(/[’']/g, "'"), url);
+          linkLookup.set(exactName.toLowerCase().replace(/[’']/g, ''), url);
+        }
+      }
+      if (w.data?.title) {
+        linkLookup.set(w.data.title.trim().toLowerCase(), url);
+      }
+      const fallbackTitle = (cleanId.split('/').pop() || '').replace(/[-_]+/g, ' ').trim();
+      if (fallbackTitle && !linkLookup.has(fallbackTitle.toLowerCase())) {
+        linkLookup.set(fallbackTitle.toLowerCase(), url);
+      }
+    });
+
+  const sortedTerms = Array.from(linkLookup.keys())
+    .filter((k) => k.length >= 2)
+    .sort((a, b) => b.length - a.length);
+
+  const escapeHtml = (str: string) =>
+    str.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+
+  const autoLinkCell = (rawText?: string) => {
+    if (!rawText || !rawText.trim()) return 'N/A';
+    let text = rawText.trim();
+
+    // First convert explicit [[Target|Label]] or [[Target]] wikilinks
+    const placeholders: string[] = [];
+    text = text.replace(/\[\[([^\]]+)\]\]/g, (_, inner) => {
+      const parts = inner.split('|');
+      const target = parts[0].trim();
+      const label = (parts[1] || target.split('/').pop() || target).trim();
+      const key = (target.split('/').pop() || target).toLowerCase();
+      const url = linkLookup.get(key) || '/' + key.replace(/\s+/g, '-');
+      const token = `__LINK_${placeholders.length}__`;
+      placeholders.push(`<a href="${url}">${escapeHtml(label)}</a>`);
+      return token;
+    });
+
+    let safe = escapeHtml(text);
+
+    // Then auto-link known wiki pages / characters on whole word boundaries
+    if (sortedTerms.length > 0) {
+      const escRegex = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+      const rx = new RegExp(`\\b(${sortedTerms.map(escRegex).join('|')})\\b`, 'gi');
+      safe = safe.replace(rx, (match) => {
+        const url = linkLookup.get(match.toLowerCase());
+        return url ? `<a href="${url}">${match}</a>` : match;
+      });
+    }
+
+    placeholders.forEach((html, idx) => {
+      safe = safe.replace(`__LINK_${idx}__`, html);
+    });
+
+    return safe;
+  };
+  const thumbDir = path.resolve('./public/thumbnails');
+  const thumbFiles = fs.existsSync(thumbDir) ? fs.readdirSync(thumbDir) : [];
+
+  const getPortraitVariants = (charName: string) => {
+    const baseLower = charName.trim().toLowerCase();
+    const variants: { label: string; url: string; order: number }[] = [];
+
+    thumbFiles.forEach((file) => {
+      if (!/\.(png|jpe?g|webp|gif)$/i.test(file)) return;
+      const parsedName = path.parse(file).name.toLowerCase();
+
+      if (parsedName === baseLower) {
+        variants.push({
+          label: 'Main',
+          url: `/thumbnails/${encodeURI(file)}`,
+          order: 0,
+        });
+      } else if (parsedName.startsWith(baseLower)) {
+        const suffix = parsedName.slice(baseLower.length).trim();
+        if (/^\d+$/.test(suffix)) {
+          variants.push({
+            label: `Alt ${suffix}`,
+            url: `/thumbnails/${encodeURI(file)}`,
+            order: parseInt(suffix, 10),
+          });
+        }
+      }
+    });
+
+    variants.sort((a, b) => a.order - b.order);
+    if (variants.length === 0) {
+      variants.push({ label: 'Main', url: '/thumbnails/default.png', order: 0 });
+    }
+    return variants;
+  };
+
+  const getMainThumbUrl = (charName: string) => {
+    return getPortraitVariants(charName)[0].url;
+  };
+
+  const artRoot = path.resolve('./public/art');
+  const artFolders = fs.existsSync(artRoot) ? fs.readdirSync(artRoot) : [];
+
+  return coreData.filter((row: any) => row.character && row.character.trim() !== '').map((row: any) => {
+    const rawName = row.character.trim();
+    const slug = rawName.toLowerCase().replace(/\s+/g, '-');
+
+    const bioEntry = bioEntries.find((b) => {
+      const base = b.id.toLowerCase().replace(/\.md$/, '');
+      return base === rawName.toLowerCase() || base === slug;
+    });
+
+    const portraits = getPortraitVariants(rawName);
+
+    const matchedFolder = artFolders.find((dir) => dir.toLowerCase() === rawName.toLowerCase());
+    const artDir = matchedFolder ? path.join(artRoot, matchedFolder) : '';
+    let galleryImages: { src: string; caption: string }[] = [];
+    if (artDir && fs.existsSync(artDir)) {
+      galleryImages = fs.readdirSync(artDir)
+        .filter((file) => /\.(png|jpe?g|webp|gif)$/i.test(file))
+        .map((file) => ({
+          src: `/art/${encodeURIComponent(matchedFolder!)}/${encodeURI(file)}`,
+          caption: file,
+        }));
+    }
+
+    const groupedRelations: Record<string, { name: string; slug: string; thumb: string }[]> = {};
+    relData
+      .filter(
+        (r: any) =>
+          r.character_b?.trim().toLowerCase() === rawName.toLowerCase() &&
+          r.relation &&
+          r.relation.trim() !== ''
+      )
+      .forEach((r: any) => {
+        const label = r.relation.trim();
+        const target = r.character_a.trim();
+        if (!groupedRelations[label]) groupedRelations[label] = [];
+        if (!groupedRelations[label].some((item) => item.name.toLowerCase() === target.toLowerCase())) {
+          groupedRelations[label].push({
+            name: target,
+            slug: target.toLowerCase().replace(/\s+/g, '-'),
+            thumb: getMainThumbUrl(target),
+          });
+        }
+      });
+
+    return {
+      params: { character: slug },
+      props: { info: row, bioEntry, portraits, galleryImages, groupedRelations, originHtml: autoLinkCell(row.origin), affiliationHtml: autoLinkCell(row.affiliation) },
+    };
+  });
+}
+
+const { info, bioEntry, portraits, galleryImages, groupedRelations, originHtml, affiliationHtml } = Astro.props;
+const { Content } = bioEntry ? await render(bioEntry) : { Content: null };
+---
+
+<WikiLayout title={`${info.character} - Project Pentalogy`}>
+  <article class="character-page">
+    <header class="char-top-grid"><div class="char-left-col"><div class="char-identity">
+          <h1>{info.character.toUpperCase()}</h1>
+          {info.full_name && info.full_name !== info.character && (
+            <p class="full-name">{info.full_name}</p>
+          )}
+          <div class="portrait-box">
+            <img id="main-portrait-img" src={portraits[0].url} alt={info.character} class="char-thumbnail" />
+            {portraits.length > 1 && (
+              <div class="portrait-tabs">
+                {portraits.map((p, idx) => (
+                  <button type="button" class={`portrait-tab ${idx === 0 ? 'active' : ''}`} data-src={p.url}>
+                    {p.label}
+                  </button>
+                ))}
+              </div>
+            )}
+          </div>
+          {info.playlist && (
+            <p class="playlist-link">
+              <a href={info.playlist} target="_blank" rel="noopener noreferrer">Character Playlist</a>
+            </p>
+          )}
+        </div>
+
+        <section class="basic-overview">
+          <h3>Basic Overview</h3>
+          <table class="overview-table">
+            <tbody>
+              <tr><th>Age</th><td>{info.age || 'N/A'}</td></tr>
+              <tr><th>Gender</th><td>{info.gender || 'N/A'}</td></tr>
+              <tr><th>Sexuality</th><td>{info.sexuality || 'N/A'}</td></tr>
+              <tr><th>Height</th><td>{info.height || 'N/A'}</td></tr>
+              <tr><th>Trope/s</th><td>{info.trope || 'N/A'}</td></tr>
+              <tr><th>Motifs</th><td>{info.motifs || 'N/A'}</td></tr>
+              <tr><th>Origin</th><td set:html={originHtml} /></tr>
+              <tr><th>Affiliation</th><td set:html={affiliationHtml} /></tr>
+            </tbody>
+          </table>
+        </section>
+      </div>
+
+      {galleryImages.length > 0 && (
+        <aside class="header-gallery">
+          <h3 class="gallery-heading">Gallery ({galleryImages.length})</h3>
+          <div class="mini-gallery-grid">
+            {galleryImages.map((item, idx) => (
+              <button
+                type="button"
+                class="mini-gallery-tile"
+                data-index={idx}
+                data-src={item.src}
+                data-caption={item.caption}
+                title={item.caption}
+              >
+                <img src={item.src} alt={item.caption} loading="lazy" />
+              </button>
+            ))}
+          </div>
+        </aside>
+      )}
+    </header>
+
+    <div class="char-body-grid">
+      <div class="char-main-col">
+        <section class="appearance-meta">
+          <div class="meta-box">
+            <div class="meta-label">First mentioned</div>
+            <div class="meta-value">{info.first_ment || 'N/A'}</div>
+          </div>
+          <div class="meta-box">
+            <div class="meta-label">First appearance</div>
+            <div class="meta-value">{info.first_app || 'N/A'}</div>
+          </div>
+        </section>
+
+        <section class="markdown-body" id="char-md-body">
+          {Content ? (
+            <Content />
+          ) : (
+            <>
+              <h2>Brief</h2>
+              <p>No brief documented yet.</p>
+              <h2>Dossier</h2>
+              <p>No dossier documented yet.</p>
+            </>
+          )}
+        </section>
+      </div>
+
+      <aside class="relationships-section">
+        <h2>Relationships</h2>
+        {Object.keys(groupedRelations).length > 0 ? (
+          <div class="rel-groups">
+            {Object.entries(groupedRelations).map(([relation, people]) => (
+              <div class="rel-group">
+                <div class="rel-people-row">
+                  {people.map((person) => (
+                    <a href={`/${person.slug}`} class="rel-person">
+                      <div class="rel-thumb-box">
+                        <img src={person.thumb} alt={person.name} loading="lazy" />
+                      </div>
+                      <span class="rel-name">{person.name}</span>
+                    </a>
+                  ))}
+                </div>
+                <div class="rel-group-title">{relation}</div>
+              </div>
+            ))}
+          </div>
+        ) : (
+          <p>No direct relationships documented.</p>
+        )}
+      </aside>
+    </div>
+
+    <div id="wiki-lightbox" class="lightbox hidden" aria-hidden="true">
+      <button type="button" id="lb-close" class="lb-btn lb-close" aria-label="Close">&times;</button>
+      <button type="button" id="lb-prev" class="lb-btn lb-prev" aria-label="Previous">&#10094;</button>
+      <div class="lb-content">
+        <img id="lb-img" src="" alt="" />
+        <div class="lb-meta">
+          <span id="lb-caption"></span>
+          <span id="lb-counter"></span>
+        </div>
+      </div>
+      <button type="button" id="lb-next" class="lb-btn lb-next" aria-label="Next">&#10095;</button>
+    </div>
+  </article>
+</WikiLayout>
+<script>
+  const mainImg = document.getElementById('main-portrait-img') as HTMLImageElement | null;
+  const tabs = document.querySelectorAll('.portrait-tab');
+
+  tabs.forEach((tab) => {
+    tab.addEventListener('click', () => {
+      const newSrc = tab.getAttribute('data-src');
+      if (mainImg && newSrc) mainImg.src = newSrc;
+      tabs.forEach((t) => t.classList.remove('active'));
+      tab.classList.add('active');
+    });
+  });
+
+  const tiles = Array.from(document.querySelectorAll('.mini-gallery-tile')) as HTMLElement[];
+  const lightbox = document.getElementById('wiki-lightbox');
+  const lbImg = document.getElementById('lb-img') as HTMLImageElement | null;
+  const lbCaption = document.getElementById('lb-caption');
+  const lbCounter = document.getElementById('lb-counter');
+  const lbClose = document.getElementById('lb-close');
+  const lbPrev = document.getElementById('lb-prev');
+  const lbNext = document.getElementById('lb-next');
+
+  let currentIdx = 0;
+
+  const showSlide = (idx: number) => {
+    if (!tiles.length || !lbImg || !lightbox) return;
+    currentIdx = (idx + tiles.length) % tiles.length;
+    const tile = tiles[currentIdx];
+    lbImg.src = tile.dataset.src || '';
+    lbImg.alt = tile.dataset.caption || '';
+    if (lbCaption) lbCaption.textContent = tile.dataset.caption || '';
+    if (lbCounter) lbCounter.textContent = `${currentIdx + 1} / ${tiles.length}`;
+    lightbox.classList.remove('hidden');
+    lightbox.setAttribute('aria-hidden', 'false');
+  };
+
+  const closeLightbox = () => {
+    if (!lightbox) return;
+    lightbox.classList.add('hidden');
+    lightbox.setAttribute('aria-hidden', 'true');
+  };
+
+  tiles.forEach((tile, idx) => {
+    tile.addEventListener('click', () => showSlide(idx));
+  });
+
+  lbClose?.addEventListener('click', closeLightbox);
+  lbPrev?.addEventListener('click', () => showSlide(currentIdx - 1));
+  lbNext?.addEventListener('click', () => showSlide(currentIdx + 1));
+
+  lightbox?.addEventListener('click', (e) => {
+    if (e.target === lightbox) closeLightbox();
+  });
+
+  document.addEventListener('keydown', (e) => {
+    if (!lightbox || lightbox.classList.contains('hidden')) return;
+    if (e.key === 'Escape') closeLightbox();
+    if (e.key === 'ArrowLeft') showSlide(currentIdx - 1);
+    if (e.key === 'ArrowRight') showSlide(currentIdx + 1);
+  });
+  // Automatically wrap the "## Dossier" section into a collapsible <details> accordion
+  const mdBody = document.getElementById('char-md-body');
+  if (mdBody) {
+    const headings = Array.from(mdBody.querySelectorAll('h2'));
+    const dossierHeading = headings.find(
+      (h) => (h.textContent || '').trim().toLowerCase() === 'dossier'
+    );
+
+    if (dossierHeading) {
+      const details = document.createElement('details');
+      details.className = 'dossier-collapse';
+
+      const summary = document.createElement('summary');
+      summary.className = 'dossier-summary';
+      summary.textContent = dossierHeading.textContent || 'Dossier';
+      details.appendChild(summary);
+
+      const contentWrap = document.createElement('div');
+      contentWrap.className = 'dossier-content';
+
+      let nextNode = dossierHeading.nextSibling;
+      while (nextNode) {
+        const following = nextNode.nextSibling;
+        if (nextNode instanceof HTMLElement && nextNode.tagName === 'H2') break;
+        contentWrap.appendChild(nextNode);
+        nextNode = following;
+      }
+
+      details.appendChild(contentWrap);
+      dossierHeading.replaceWith(details);
+    }
+  }
+</script>
+
+<style>
+  .char-top-grid {
+    display: grid;
+    grid-template-columns: 280px 1fr;
+    gap: 2rem;
+    align-items: stretch;
+    margin-bottom: 1.75rem;
+  }
+  @media (max-width: 780px) {
+    .char-top-grid { grid-template-columns: 1fr; }
+  }
+  .char-left-col {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    text-align: center;
+    background: var(--bg-sidebar, #16161b);
+    border: 1px solid var(--border-color, #2b2b33);
+    border-radius: 8px;
+    padding: 1.25rem 1rem;
+  }
+  .char-identity {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    width: 100%;
+  }
+  .char-identity h1 {
+    margin: 0 0 0.25rem 0;
+    font-size: 1.65rem;
+    letter-spacing: 0.05em;
+  }
+  .full-name {
+    margin: 0 0 0.85rem 0;
+    font-size: 0.92rem;
+    color: var(--text-muted, #9aa0a6);
+  }
+  .portrait-box {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    width: 100%;
+    gap: 0.6rem;
+  }
+  .char-thumbnail {
+    width: 230px;
+    height: 260px;
+    object-fit: contain;
+    border-radius: 8px;
+  }
+  .portrait-tabs {
+    display: flex;
+    justify-content: center;
+    gap: 0.4rem;
+    flex-wrap: wrap;
+  }
+  .portrait-tab {
+    background: var(--bg-card, #cfc3ae);
+    color: var(--text-main, #1f1b16);
+    border: 1px solid var(--border-color, #b5a892);
+    border-radius: 4px;
+    padding: 0.25rem 0.65rem;
+    font-size: 0.8rem;
+    font-family: inherit;
+    cursor: pointer;
+    transition: background-color 0.15s ease, border-color 0.15s ease;
+  }
+  .portrait-tab:hover {
+    border-color: var(--accent, #6e3b1e);
+    color: var(--accent, #6e3b1e);
+  }
+  .portrait-tab.active {
+    background: var(--accent, #6e3b1e);
+    color: var(--bg-main, #e6dccb);
+    border-color: var(--accent, #6e3b1e);
+    font-weight: 600;
+  }
+  .playlist-link {
+    margin: 0.75rem 0 0 0;
+    font-size: 0.9rem;
+  }
+  .basic-overview {
+    width: 100%;
+    margin-top: 1.1rem;
+    padding-top: 1rem;
+    border-top: 1px solid var(--border-color, #2b2b33);
+    text-align: center;
+  }
+  .basic-overview h3 {
+    margin: 0 0 0.6rem 0;
+    font-size: 0.95rem;
+    text-transform: uppercase;
+    letter-spacing: 0.05em;
+    color: var(--text-muted, #9aa0a6);
+  }
+  .overview-table {
+    width: 100%;
+    border-collapse: collapse;
+    font-size: 0.84rem;
+    text-align: left;
+  }
+  .overview-table th,
+  .overview-table td {
+    border: 1px solid var(--border-color, #2b2b33);
+    padding: 0.42rem 0.55rem;
+    vertical-align: top;
+  }
+  .overview-table th {
+    width: 36%;
+    font-weight: 600;
+    color: var(--text-muted, #9aa0a6);
+    background: rgba(255, 255, 255, 0.02);
+  }
+  .overview-table td {
+    color: var(--text-main, #eaeaea);
+    word-break: break-word;
+  }
+  .header-gallery {
+    display: flex;
+    flex-direction: column;
+    background: var(--bg-sidebar, #18181b);
+    border: 1px solid var(--border-color, #2b2b33);
+    border-radius: 8px;
+    padding: 1rem;
+    min-height: 100%;
+  }
+  .gallery-heading {
+    margin: 0 0 0.75rem 0;
+    font-size: 0.9rem;
+    text-transform: uppercase;
+    letter-spacing: 0.05em;
+    color: var(--text-muted, #9aa0a6);
+  }
+  .mini-gallery-grid {
+    flex: 1;
+    column-count: 4;
+    column-gap: 0.55rem;
+    max-height: 620px;
+    overflow-y: auto;
+    padding-right: 0.25rem;
+  }
+  @media (max-width: 1100px) { .mini-gallery-grid { column-count: 3; } }
+  @media (max-width: 600px) { .mini-gallery-grid { column-count: 2; } }
+  .mini-gallery-tile {
+    display: block;
+    width: 100%;
+    break-inside: avoid;
+    margin-bottom: 0.55rem;
+    padding: 0;
+    background: #222228;
+    border: 1px solid #383842;
+    border-radius: 5px;
+    overflow: hidden;
+    cursor: pointer;
+    transition: transform 0.12s ease, border-color 0.12s ease;
+  }
+  .mini-gallery-tile:hover { transform: scale(1.03); border-color: var(--accent, #7aa2f7); }
+  .mini-gallery-tile img { width: 100%; height: auto; display: block; }
+    .char-body-grid {
+    display: grid;
+    grid-template-columns: 1fr;
+    gap: 2rem;
+    align-items: start;
+    margin-top: 0.5rem;
+  }
+  @media (max-width: 860px) {
+    .char-body-grid { grid-template-columns: 1fr; }
+  }
+  .appearance-meta {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 1.5rem;
+    margin-bottom: 1.5rem;
+  }
+  .meta-box {
+    text-align: center;
+  }
+  .meta-label {
+    font-size: 0.82rem;
+    font-weight: 600;
+    text-transform: uppercase;
+    letter-spacing: 0.06em;
+    color: var(--text-muted, #9aa0a6);
+    padding-bottom: 0.35rem;
+    border-bottom: 1px solid var(--border-color, #333);
+    margin-bottom: 0.45rem;
+  }
+  .meta-value {
+    font-size: 0.95rem;
+    font-weight: 500;
+    color: var(--text-main, #eaeaea);
+  }
+  :global(.dossier-collapse) {
+    margin-top: 1.5rem;
+    background: var(--bg-sidebar, #16161b);
+    border: 1px solid var(--border-color, #2b2b33);
+    border-radius: 8px;
+    padding: 0.75rem 1rem;
+  }
+  :global(.dossier-summary) {
+    cursor: pointer;
+    font-size: 1.5em; font-family: var(--font-heading);
+    font-weight: 700;
+    color: var(--text-main, #eaeaea);
+    user-select: none;
+  }
+  :global(.dossier-summary:hover) {
+    color: var(--accent, #7aa2f7);
+  }
+  :global(.dossier-content) {
+    margin-top: 0.85rem;
+    padding-top: 0.75rem;
+    border-top: 1px solid var(--border-color, #2b2b33);
+  }
+  .relationships-section {
+    background: var(--bg-sidebar, #16161b);
+    border: 1px solid var(--border-color, #2b2b33);
+    border-radius: 8px;
+    padding: 1rem;
+  }
+  .relationships-section h2 {
+    margin-top: 0;
+    text-align: center;
+    font-size: 1.15rem;
+  }
+  .rel-groups {
+    display: flex;
+    flex-direction: row;
+    flex-wrap: wrap;
+    justify-content: center;
+    align-items: flex-end;
+    gap: 2rem 1.75rem;
+    margin-top: 1.5rem;
+  }
+  .rel-group {
+    display: inline-flex;
+    flex-direction: column;
+    align-items: center;
+    max-width: 100%;
+  }
+  .rel-people-row {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: center;
+    gap: 1rem;
+    max-width: calc(8 * 84px + 7 * 1rem);
+  }
+  .rel-person { display: flex; flex-direction: column; align-items: center; width: 84px; text-decoration: none; color: var(--text-main, #eee); background: transparent; border: none; transition: transform 0.15s ease, color 0.15s ease; }
+  .rel-person:hover { transform: translateY(-3px); color: var(--accent, #7aa2f7); }
+  .rel-thumb-box { width: 76px; height: 86px; display: flex; align-items: flex-end; justify-content: center; background: transparent; border: none; margin-bottom: 0.35rem; }
+  .rel-thumb-box img { max-width: 100%; max-height: 100%; width: auto; height: auto; object-fit: contain; }
+  .rel-name { font-size: 0.85rem; font-weight: 500; text-align: center; line-height: 1.2; word-break: break-word; }
+  .rel-group-title { margin-top: 0.55rem; padding-top: 0.35rem; border-top: 1px solid var(--border-color, #333); width: 100%; text-align: center; font-size: 0.82rem; font-weight: 600; text-transform: uppercase; letter-spacing: 0.06em; color: var(--text-muted, #9aa0a6); }
+  .lightbox { position: fixed; inset: 0; background: rgba(10, 10, 14, 0.92); display: flex; align-items: center; justify-content: center; z-index: 9999; padding: 2rem; }
+  .lightbox.hidden { display: none; }
+  .lb-content { max-width: 85vw; max-height: 85vh; display: flex; flex-direction: column; align-items: center; }
+  .lb-content img { max-width: 100%; max-height: 78vh; object-fit: contain; border-radius: 6px; }
+  .lb-meta { display: flex; justify-content: space-between; width: 100%; margin-top: 0.65rem; font-size: 0.85rem; color: #ccc; gap: 1rem; }
+  .lb-btn { position: fixed; background: rgba(34, 34, 40, 0.85); color: #fff; border: 1px solid #444; border-radius: 6px; font-size: 1.5rem; padding: 0.5rem 0.9rem; cursor: pointer; }
+  .lb-btn:hover { border-color: var(--accent, #7aa2f7); color: var(--accent, #7aa2f7); }
+  .lb-close { top: 1.25rem; right: 1.5rem; font-size: 1.8rem; line-height: 1; }
+  .lb-prev { left: 1.25rem; top: 50%; transform: translateY(-50%); }
+  .lb-next { right: 1.25rem; top: 50%; transform: translateY(-50%); }
+</style>
+
+
+
+
+
+
+
+
+
+
+
+
+
+

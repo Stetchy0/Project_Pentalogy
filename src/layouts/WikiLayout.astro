@@ -1,0 +1,537 @@
+﻿---
+import fs from 'node:fs';
+import path from 'node:path';
+import Papa from 'papaparse';
+import { getCollection, render } from 'astro:content';
+import NavTree from '../components/NavTree.astro';
+
+// 1. Load theme settings from src/data/site_config.csv
+const configCsvPath = path.resolve('./src/data/site_config.csv');
+const theme: Record<string, string> = {
+  site_title: 'Project Pentalogy',
+  bg_main: '#111114',
+  bg_sidebar: '#16161b',
+  bg_card: '#1e1e24',
+  border_color: '#282832',
+  text_main: '#eaeaea',
+  text_muted: '#9aa0a6',
+  accent_color: '#7aa2f7',
+  font_body: 'system-ui, -apple-system, sans-serif',
+  font_heading: 'system-ui, -apple-system, sans-serif',
+  sidebar_width: '280px',
+};
+
+if (fs.existsSync(configCsvPath)) {
+  const rows = Papa.parse(fs.readFileSync(configCsvPath, 'utf-8'), {
+    header: true,
+    skipEmptyLines: true, transformHeader: (h: string) => h.trim().toLowerCase(),
+  }).data;
+  rows.forEach((r: any) => {
+    const key = r.setting?.trim();
+    const val = r.value?.trim();
+    if (key && val) theme[key] = val;
+  });
+}
+
+const { title = theme.site_title } = Astro.props;
+const currentPath = Astro.url.pathname.replace(/\/$/, '') || '/';
+
+// 2. Load splash quotes & locate where each quote appears in the vault
+const vaultSplashPath = path.resolve('./src/data/Vault Splash Text.txt');
+const fallbackSplashPath = path.resolve('./src/data/splashes.txt');
+const activeSplashPath = fs.existsSync(vaultSplashPath) ? vaultSplashPath : fallbackSplashPath;
+
+const rawQuotes = fs.existsSync(activeSplashPath)
+  ? fs
+      .readFileSync(activeSplashPath, 'utf-8')
+      .split(/\r?\n/)
+      .map((line) => line.trim().replace(/^["']+|["']+$/g, ''))
+      .filter(Boolean)
+  : ['I need to go home.'];
+
+// Index all markdown files with their URLs and section headings for quote lookup
+const slugifyHeading = (h: string) =>
+  h
+    .trim()
+    .toLowerCase()
+    .replace(/[*_`~]/g, '')
+    .replace(/[^\p{L}\p{N}\s_-]/gu, '')
+    .replace(/\s+/g, '-');
+
+const normalizeForSearch = (s: string) =>
+  s
+    .toLowerCase()
+    .replace(/\[([^\]]+)\]\([^)]+\)/g, '$1')
+    .replace(/[*_`~]/g, '')
+    .replace(/[’‘]/g, "'")
+    .replace(/[“”]/g, '"')
+    .replace(/\s+/g, ' ');
+
+type IndexedDoc = { url: string; lines: { norm: string; headingSlug: string }[] };
+const indexedDocs: IndexedDoc[] = [];
+
+const wikiEntries = await getCollection('wiki');
+const bioEntries = await getCollection('bios');
+
+const indexEntryBody = (entry: any, url: string) => {
+  if (!entry.body) return;
+  const rawLines = entry.body.split(/\r?\n/);
+  let currentHeadingSlug = '';
+  const parsedLines: { norm: string; headingSlug: string }[] = [];
+
+  for (const line of rawLines) {
+    const headingMatch = line.match(/^#{1,6}\s+(.+)$/);
+    if (headingMatch) {
+      currentHeadingSlug = slugifyHeading(headingMatch[1]);
+    } else if (line.trim()) {
+      parsedLines.push({
+        norm: normalizeForSearch(line),
+        headingSlug: currentHeadingSlug,
+      });
+    }
+  }
+  indexedDocs.push({ url, lines: parsedLines });
+};
+
+wikiEntries
+  .filter((entry) => !/^index(\.md)?$/i.test(entry.id))
+  .forEach((entry) => {
+    const cleanId = entry.id.replace(/\.md$/i, '');
+    const url =
+      '/' +
+      cleanId
+        .split('/')
+        .map((s) => s.trim().toLowerCase().replace(/\s+/g, '-'))
+        .join('/');
+    indexEntryBody(entry, url);
+  });
+
+bioEntries.forEach((entry) => {
+  const cleanId = entry.id.replace(/\.md$/i, '');
+  const url = '/' + cleanId.trim().toLowerCase().replace(/\s+/g, '-');
+  indexEntryBody(entry, url);
+});
+
+const splashEntries = rawQuotes.map((quote) => {
+  const targetNorm = normalizeForSearch(quote);
+  let matchedHref = '';
+
+  if (targetNorm.length >= 4) {
+    for (const doc of indexedDocs) {
+      const hit = doc.lines.find((l) => l.norm.includes(targetNorm));
+      if (hit) {
+        matchedHref = hit.headingSlug ? `${doc.url}#${hit.headingSlug}` : doc.url;
+        break;
+      }
+    }
+  }
+
+  return { text: quote, href: matchedHref };
+}).filter((entry) => Boolean(entry.href));
+
+if (splashEntries.length === 0) {
+  splashEntries.push({ text: theme.site_title, href: '/' });
+}
+
+// 3. Format helper preserving Roman numerals
+const romanRegex = /^(?=[ivxlcdm]+$)m{0,4}(cm|cd|d?c{0,3})(xc|xl|l?x{0,3})(ix|iv|v?i{0,3})$/i;
+const formatLabel = (str: string) => {
+  const minor = new Set(['and', 'or', 'the', 'of', 'in', 'on', 'at', 'to', 'for', 'a', 'an']);
+  return str
+    .replace(/[-_]+/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim()
+    .split(' ')
+    .map((word, idx) => {
+      const lower = word.toLowerCase();
+      if (lower === 'ost') return 'OST';
+      if (romanRegex.test(word) && !(idx > 0 && lower === 'i')) return word.toUpperCase();
+      if (idx > 0 && minor.has(lower)) return lower;
+      return word.charAt(0).toUpperCase() + word.slice(1);
+    })
+    .join(' ');
+};
+
+// 4. Load characters from CSV
+const coreCsvPath = path.resolve('./src/data/Character_Core_Data.csv');
+let characters: { name: string; slug: string }[] = [];
+if (fs.existsSync(coreCsvPath)) {
+  const coreData = Papa.parse(fs.readFileSync(coreCsvPath, 'utf-8'), {
+    header: true,
+    skipEmptyLines: true, transformHeader: (h: string) => h.trim().toLowerCase(),
+  }).data;
+  characters = coreData
+    .map((row: any) => row.character?.trim())
+    .filter(Boolean)
+    .sort((a: string, b: string) => a.localeCompare(b))
+    .map((name: string) => ({
+      name,
+      slug: '/' + name.toLowerCase().replace(/\s+/g, '-'),
+    }));
+}
+
+// 5. Build recursive folder tree + subheadings from src/content/wiki
+type HeadingItem = { depth: number; slug: string; text: string };
+type PageItem = { title: string; url: string; headings: HeadingItem[] };
+type TreeNode = { folders: Record<string, TreeNode>; pages: PageItem[] };
+const rootTree: TreeNode = { folders: {}, pages: [] };
+
+const filteredEntries = wikiEntries.filter((entry) => !/^index(\.md)?$/i.test(entry.id));
+
+for (const entry of filteredEntries) {
+  const cleanId = entry.id.replace(/\.md$/i, '');
+  const url =
+    '/' +
+    cleanId
+      .split('/')
+      .map((s) => s.trim().toLowerCase().replace(/\s+/g, '-'))
+      .join('/');
+
+  const rendered = await render(entry);
+  const subHeadings = (rendered.headings || []).filter((h) => h.depth >= 1 && h.depth <= 3);
+
+  let folderParts: string[] = [];
+  let exactTitle = '';
+
+  if (entry.filePath) {
+    const normalized = entry.filePath.replace(/\\/g, '/');
+    const rel = normalized.replace(/^.*?src\/content\/wiki\//i, '').replace(/\.md$/i, '');
+    const segments = rel.split('/');
+    exactTitle = segments.pop() || rel;
+    folderParts = segments;
+  } else {
+    const segments = cleanId.split('/');
+    exactTitle = formatLabel(segments.pop() || cleanId);
+    folderParts = segments.map(formatLabel);
+  }
+
+  let current = rootTree;
+  for (const folderLabel of folderParts) {
+    if (!current.folders[folderLabel]) {
+      current.folders[folderLabel] = { folders: {}, pages: [] };
+    }
+    current = current.folders[folderLabel];
+  }
+
+  current.pages.push({
+    title: entry.data?.title || exactTitle,
+    url,
+    headings: subHeadings,
+  });
+}
+---
+
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>{title}</title>
+</head>
+<body style={`--bg-main: ${theme.bg_main}; --bg-sidebar: ${theme.bg_sidebar}; --bg-card: ${theme.bg_card}; --border-color: ${theme.border_color}; --text-main: ${theme.text_main}; --text-muted: ${theme.text_muted}; --accent: ${theme.accent_color}; --font-body: ${theme.font_body}; --font-heading: ${theme.font_heading}; --sidebar-width: ;`}>
+  <div class="wiki-shell">
+    <aside class="wiki-sidebar" id="wiki-sidebar">
+      <div class="sidebar-top">
+        <a href="/" class="site-brand">{theme.site_title}</a>
+        <div class="splash-row">
+          <a
+            id="sidebar-splash"
+            class="sidebar-splash"
+            href={splashEntries[0].href || '#'}
+            data-splashes={JSON.stringify(splashEntries)}
+            title={splashEntries[0].href ? 'Jump to quote in vault' : 'Random quote'}
+          >
+            {splashEntries[0].text}
+          </a>
+        </div>
+        <input
+          type="search"
+          id="sidebar-search"
+          class="sidebar-search"
+          placeholder="Filter pages..."
+          aria-label="Filter pages"
+        />
+      </div>
+
+      <nav class="sidebar-nav" id="sidebar-nav">
+        <a href="/" class={`nav-link home-link ${currentPath === '/' ? 'active' : ''}`}>
+          Home
+        </a>
+
+        <details class="nav-group" open={characters.some((c) => c.slug === currentPath)}>
+          <summary class="nav-summary">Characters</summary>
+          <div class="nav-children">
+            <ul class="nav-list">
+              {characters.map((char) => (
+                <li class="nav-item" data-label={char.name.toLowerCase()}>
+                  <a
+                    href={char.slug}
+                    class={`nav-link ${currentPath === char.slug ? 'active' : ''}`}
+                  >
+                    {char.name}
+                  </a>
+                </li>
+              ))}
+            </ul>
+          </div>
+        </details>
+
+        <NavTree node={rootTree} currentPath={currentPath} />
+      </nav>
+    </aside>
+
+    <main class="wiki-main">
+      <slot />
+    </main>
+  </div>
+  <script>
+    const splashLink = document.getElementById('sidebar-splash') as HTMLAnchorElement | null;
+    if (splashLink) {
+      let entries: { text: string; href: string }[] = [];
+      try {
+        entries = JSON.parse(splashLink.getAttribute('data-splashes') || '[]');
+      } catch (e) {}
+
+      if (entries.length > 0) {
+        const chosen = entries[Math.floor(Math.random() * entries.length)];
+        splashLink.textContent = chosen.text;
+        if (chosen.href) {
+          const [baseUrl, hashPart] = chosen.href.split('#');
+          const targetUrl = `${baseUrl}?quote=${encodeURIComponent(chosen.text)}${hashPart ? '#' + hashPart : ''}`;
+          splashLink.href = targetUrl;
+          splashLink.title = 'Jump to where this quote appears';
+          splashLink.classList.add('has-source');
+        } else {
+          splashLink.removeAttribute('href');
+          splashLink.classList.remove('has-source');
+        }
+      }
+    }
+
+    // Highlight matching paragraph if navigated from a splash quote
+    const params = new URLSearchParams(window.location.search);
+    const targetQuote = params.get('quote');
+    if (targetQuote) {
+      const cleanNeedle = targetQuote.toLowerCase().replace(/\s+/g, ' ').trim();
+      const blocks = Array.from(document.querySelectorAll('.wiki-main p, .wiki-main li, .wiki-main blockquote'));
+      const matchEl = blocks.find((el) =>
+        (el.textContent || '').toLowerCase().replace(/\s+/g, ' ').includes(cleanNeedle)
+      );
+
+      if (matchEl) {
+        setTimeout(() => {
+          matchEl.scrollIntoView({ behavior: 'smooth', block: 'center' });
+          matchEl.classList.add('quote-flash');
+          setTimeout(() => matchEl.classList.remove('quote-flash'), 2200);
+        }, 120);
+      }
+
+      // Clean ?quote= from URL bar after highlighting
+      const cleanUrl = window.location.pathname + window.location.hash;
+      window.history.replaceState({}, '', cleanUrl);
+    }
+
+    const searchInput = document.getElementById('sidebar-search') as HTMLInputElement | null;
+    const navGroups = document.querySelectorAll('.nav-group');
+    const navItems = document.querySelectorAll('.nav-item');
+
+    searchInput?.addEventListener('input', () => {
+      const query = searchInput.value.trim().toLowerCase();
+
+      if (!query) {
+        navItems.forEach((item) => ((item as HTMLElement).style.display = ''));
+        return;
+      }
+
+      navItems.forEach((item) => {
+        const label = item.getAttribute('data-label') || '';
+        const match = label.includes(query);
+        (item as HTMLElement).style.display = match ? '' : 'none';
+      });
+
+      Array.from(navGroups).reverse().forEach((group) => {
+        const hasVisible = Array.from(group.querySelectorAll('.nav-item')).some(
+          (item) => (item as HTMLElement).style.display !== 'none'
+        );
+        (group as HTMLDetailsElement).open = hasVisible;
+      });
+    });
+  </script>
+
+  <style is:global>
+    * { box-sizing: border-box; }
+    body {
+      background: var(--bg-main);
+      color: var(--text-main);
+      font-family: var(--font-body);
+      margin: 0;
+      line-height: 1.65;
+    }
+    h1, h2, h3, h4, .site-brand { font-family: var(--font-heading); }
+    a { color: var(--accent); text-decoration: none; }
+    a:hover { text-decoration: underline; }
+
+    .wiki-shell { display: flex; min-height: 100vh; }
+    .wiki-sidebar {
+      width: 280px;
+      min-width: 280px;
+      max-width: 280px;
+      flex: 0 0 280px;
+      background: var(--bg-sidebar);
+      border-right: 1px solid var(--border-color);
+      padding: 1.25rem 1rem;
+      position: sticky;
+      top: 0;
+      height: 100vh;
+      overflow-y: auto;
+      overflow-x: hidden;
+    }
+    .site-brand {
+      display: block;
+      text-align: center;
+      font-weight: 800;
+      font-size: 1.15rem;
+      letter-spacing: 0.03em;
+      color: var(--accent);
+      margin-bottom: 0.45rem;
+    }
+    .site-brand:hover { text-decoration: none; color: var(--accent); }
+    .splash-row {
+      margin-bottom: 1rem;
+      text-align: center;
+    }
+    .sidebar-splash {
+      display: block;
+      width: 100%;
+      max-width: 100%;
+      white-space: normal;
+      overflow-wrap: break-word;
+      word-break: normal;
+      padding: 0 0.35rem;
+      font-size: 0.68rem;
+      font-weight: 600;
+      text-transform: uppercase;
+      letter-spacing: 0.09em;
+      line-height: 1.5;
+      color: var(--text-muted);
+      text-decoration: none;
+    }
+    .sidebar-splash.has-source {
+      cursor: pointer;
+    }
+    .sidebar-splash.has-source:hover {
+      color: var(--accent);
+      text-decoration: underline;
+    }
+    .sidebar-search {
+      width: 100%;
+      padding: 0.45rem 0.65rem;
+      background: var(--bg-card);
+      border: 1px solid #33333f;
+      border-radius: 5px;
+      color: var(--text-main);
+      font-size: 0.85rem;
+      margin-bottom: 1rem;
+    }
+    .sidebar-search:focus { outline: none; border-color: var(--accent); }
+    .nav-group { margin-bottom: 0.35rem; }
+    .nav-summary {
+      cursor: pointer;
+      font-weight: 600;
+      font-size: 0.85rem;
+      color: var(--text-main);
+      padding: 0.28rem 0.4rem;
+      border-radius: 4px;
+      user-select: none;
+    }
+    .nav-summary:hover { background: color-mix(in srgb, var(--accent) 12%, transparent); color: var(--accent); }
+    .nav-children {
+      padding-left: 0.75rem;
+      border-left: 1px solid #2a2a35;
+      margin-left: 0.35rem;
+      margin-top: 0.15rem;
+    }
+    .nav-list {
+      list-style: none;
+      margin: 0.15rem 0 0.35rem 0;
+      padding: 0;
+    }
+    .nav-link {
+      display: block;
+      padding: 0.22rem 0.5rem;
+      font-size: 0.83rem;
+      color: var(--text-main);
+      border-radius: 4px;
+    }
+    .nav-link:hover { background: color-mix(in srgb, var(--accent) 12%, transparent); color: var(--accent); text-decoration: none; }
+    .nav-link.active {
+      background: color-mix(in srgb, var(--accent) 18%, transparent);
+      color: var(--accent);
+      font-weight: 600;
+    }
+    .home-link { margin-bottom: 0.5rem; font-weight: 600; }
+    .page-sub-summary {
+      list-style: none;
+      display: flex;
+      align-items: center;
+      cursor: pointer;
+    }
+    .page-sub-summary::before {
+      content: '▸';
+      font-size: 0.7rem;
+      color: #6c7086;
+      margin-right: 0.25rem;
+      transition: transform 0.15s ease;
+    }
+    .page-sub-group[open] > .page-sub-summary::before { transform: rotate(90deg); }
+    .page-sub-summary .nav-link { flex: 1; }
+    .sub-heading-list {
+      list-style: none;
+      margin: 0.1rem 0 0.35rem 0.65rem;
+      padding-left: 0.6rem;
+      border-left: 1px dashed #2f2f3d;
+    }
+    .sub-heading-item.depth-2 { padding-left: 0.45rem; }
+    .sub-heading-item.depth-3 { padding-left: 0.9rem; }
+    .sub-heading-link {
+      display: block;
+      padding: 0.16rem 0.4rem;
+      font-size: 0.77rem;
+      color: var(--text-muted);
+      border-radius: 3px;
+      line-height: 1.3;
+    }
+    .sub-heading-link:hover { background: color-mix(in srgb, var(--accent) 12%, transparent); color: var(--accent); text-decoration: none; }
+
+        .quote-flash {
+      background-color: color-mix(in srgb, var(--accent) 28%, transparent);
+      box-shadow: 0 0 0 6px color-mix(in srgb, var(--accent) 18%, transparent);
+      border-radius: 4px;
+      transition: background-color 0.8s ease, box-shadow 0.8s ease;
+    }
+    .wiki-main p, .wiki-main li, .wiki-main blockquote {
+      transition: background-color 0.8s ease, box-shadow 0.8s ease;
+    }
+    .wiki-main { flex: 1; padding: 2.25rem 3rem; max-width: 1050px; }
+    .character-page, .wiki-article { max-width: 900px; }
+    .char-thumbnail { max-width: 220px; border-radius: 8px; }
+
+    @media (max-width: 820px) {
+      .wiki-shell { flex-direction: column; }
+      .wiki-sidebar { width: 100%; height: auto; position: static; border-right: none; border-bottom: 1px solid var(--border-color); }
+      .wiki-main { padding: 1.5rem; }
+    }
+  </style>
+</body>
+</html>
+
+
+
+
+
+
+
+
+
+
+
+

@@ -1,5 +1,8 @@
-// @ts-check
-import { defineConfig } from 'astro/config';
+﻿import { defineConfig } from 'astro/config';
+import { remarkAutoLink } from './src/plugins/remark-auto-link.mjs';
 
-// https://astro.build/config
-export default defineConfig({});
+export default defineConfig({
+  markdown: {
+    remarkPlugins: [remarkAutoLink],
+  },
+});

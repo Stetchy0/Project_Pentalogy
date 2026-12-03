@@ -1,0 +1,1 @@
+The riot in [Charlotte Corday](/charlotte-corday)'s name that resulted in the shootings between numerous civilians and guards. [Catherine](/catherine) was a driving leader, or anchor, of the protest. Her throwing a wine bottle at the guards incited the crossfire that killed [Margot Auclaire](/margot-auclaire), and directly lead to the political rise of General [Fox](/fox). 

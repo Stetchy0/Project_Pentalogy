@@ -1,0 +1,11 @@
+﻿setting,value,description
+site_title,Project Pentalogy,Main title displayed at the top of the sidebar and browser tabs
+bg_main,#f5efe6,Main page background color
+bg_sidebar,#ebe3d5,Left sidebar and right TOC panel background color
+bg_card,#e2d7c5,Card and input background color
+border_color,#cfc2ae,Subtle divider and border lines
+text_main,#2b2620,Primary reading text color
+text_muted,#6e6559,Secondary text and splash quote color
+accent_color,#8c4a27,Links and active navigation highlight color
+font_body,"Georgia, serif",Main body text font stack
+font_heading,"Georgia, serif",Headings and site title font stack

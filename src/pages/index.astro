@@ -1,16 +1,20 @@
----
+﻿---
+import { getCollection, render } from 'astro:content';
+import WikiLayout from '../layouts/WikiLayout.astro';
+
+const wikiEntries = await getCollection('wiki');
+const homeEntry = wikiEntries.find(
+  (entry) => entry.id.toLowerCase() === 'index' || entry.id.toLowerCase() === 'index.md'
+);
+const { Content } = homeEntry ? await render(homeEntry) : { Content: null };
 ---
 
-<html lang="en">
-	<head>
-		<meta charset="utf-8" />
-		<link rel="icon" type="image/svg+xml" href="/favicon.svg" />
-		<link rel="icon" href="/favicon.ico" />
-		<meta name="viewport" content="width=device-width" />
-		<meta name="generator" content={Astro.generator} />
-		<title>Astro</title>
-	</head>
-	<body>
-		<h1>Astro</h1>
-	</body>
-</html>
+<WikiLayout title="Project Pentalogy">
+  <article class="wiki-article">
+    {Content ? (
+      <Content />
+    ) : (
+      <h1>Project Pentalogy</h1>
+    )}
+  </article>
+</WikiLayout>
