@@ -5,6 +5,16 @@ import { visit } from 'unist-util-visit';
 
 function buildEntityDictionary() {
   const entries = new Map();
+  const shortLookup = new Map();
+
+  const register = (key, term, url) => {
+    const k = key.trim().toLowerCase();
+    if (!k) return;
+    if (!shortLookup.has(k)) shortLookup.set(k, url);
+    if (term && term.length >= 2 && !entries.has(k)) {
+      entries.set(k, { term, url });
+    }
+  };
 
   const coreCsvPath = path.resolve('./src/data/Character_Core_Data.csv');
   if (fs.existsSync(coreCsvPath)) {
@@ -15,9 +25,9 @@ function buildEntityDictionary() {
 
     coreData.forEach((row) => {
       const name = row.character?.trim();
-      if (name && name.length >= 2) {
+      if (name) {
         const url = '/' + name.toLowerCase().replace(/\s+/g, '-');
-        entries.set(name.toLowerCase(), { term: name, url });
+        register(name, name, url);
       }
     });
   }
@@ -31,33 +41,34 @@ function buildEntityDictionary() {
         walkWiki(fullPath);
       } else if (item.isFile() && item.name.toLowerCase().endsWith('.md')) {
         const relPath = path.relative(wikiBase, fullPath).replace(/\\/g, '/').replace(/\.md$/i, '');
-        if (relPath.toLowerCase() === 'index') continue;
+        if (relPath.toLowerCase() === 'index') {
+          register('index', null, '/');
+          continue;
+        }
 
         const baseName = path.parse(item.name).name.trim();
-        if (baseName.length < 2) continue;
-
         const slugSegments = relPath.split('/').map((s) =>
           s.trim().toLowerCase().replace(/\s+/g, '-')
         );
         const url = '/' + slugSegments.join('/');
 
+        register(relPath, null, url);
         const straightName = baseName.replace(/[’']/g, "'");
-        if (!entries.has(straightName.toLowerCase())) {
-          entries.set(straightName.toLowerCase(), { term: straightName, url });
-        }
         const curlyName = baseName.replace(/'/g, '’');
-        if (!entries.has(curlyName.toLowerCase())) {
-          entries.set(curlyName.toLowerCase(), { term: curlyName, url });
-        }
+        register(straightName, straightName, url);
+        register(curlyName, curlyName, url);
+        register(baseName.replace(/[’']/g, ''), null, url);
       }
     }
   };
   walkWiki(wikiBase);
 
-  return Array.from(entries.values()).sort((a, b) => b.term.length - a.term.length);
+  return {
+    sortedEntities: Array.from(entries.values()).sort((a, b) => b.term.length - a.term.length),
+    shortLookup,
+  };
 }
 
-// Collect normalized text snippets of all files inside src/content/wiki/Text
 function buildTextSignatures() {
   const sigs = new Set();
   const textBase = path.resolve('./src/content/wiki/Text');
@@ -78,7 +89,7 @@ function buildTextSignatures() {
   return sigs;
 }
 
-const dictionary = buildEntityDictionary();
+const { sortedEntities: dictionary, shortLookup } = buildEntityDictionary();
 const textSignatures = buildTextSignatures();
 const escapeRegex = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 
@@ -89,12 +100,18 @@ const combinedRegex =
 
 const urlLookup = new Map(dictionary.map((d) => [d.term.toLowerCase(), d.url]));
 
+const slugifyHeading = (h) =>
+  h
+    .trim()
+    .toLowerCase()
+    .replace(/[^\p{L}\p{N}\s_-]/gu, '')
+    .replace(/\s+/g, '-');
+
 export function remarkAutoLink() {
   return (tree, file) => {
     const filePath = (file.path || file.history?.[0] || '').replace(/\\/g, '/').toLowerCase();
     let isTextDoc = filePath.includes('/wiki/text/') || filePath.includes('/content/text/');
 
-    // Fallback check when Astro 5 omits file.path in Remark
     if (!isTextDoc && textSignatures.size > 0) {
       let plainPreview = '';
       visit(tree, 'text', (n) => {
@@ -110,6 +127,74 @@ export function remarkAutoLink() {
         }
       }
     }
+
+    // 1. Convert Obsidian [[wikilinks]] in AST (or unwrap to plain text if inside Text folder)
+    visit(tree, 'text', (node, index, parent) => {
+      if (!parent || index === undefined) return;
+      if (['inlineCode', 'code'].includes(parent.type)) return;
+
+      const text = node.value;
+      const wikiRx = /\[\[([^\]]+)\]\]/g;
+      let match;
+      let lastIndex = 0;
+      const newNodes = [];
+
+      while ((match = wikiRx.exec(text)) !== null) {
+        const inner = match[1];
+        let rawTarget = inner.trim();
+        let label = '';
+
+        if (inner.includes('|')) {
+          const parts = inner.split('|');
+          rawTarget = parts[0].trim();
+          label = parts.slice(1).join('|').trim();
+        } else {
+          label = (rawTarget.split('/').pop() || rawTarget).replace(/#.*$/, '').trim();
+        }
+
+        if (match.index > lastIndex) {
+          newNodes.push({ type: 'text', value: text.slice(lastIndex, match.index) });
+        }
+
+        if (isTextDoc || ['link', 'heading'].includes(parent.type)) {
+          newNodes.push({ type: 'text', value: label });
+        } else {
+          let pagePart = rawTarget;
+          let anchor = '';
+          if (rawTarget.includes('#')) {
+            const hashIdx = rawTarget.indexOf('#');
+            pagePart = rawTarget.slice(0, hashIdx).trim();
+            anchor = '#' + slugifyHeading(rawTarget.slice(hashIdx + 1));
+          }
+
+          let url = anchor;
+          if (pagePart) {
+            const cleanKey = pagePart.replace(/^content\//i, '').replace(/^Characters\/Bios\//i, '').trim().toLowerCase();
+            const shortKey = cleanKey.split('/').pop() || cleanKey;
+            const resolved = shortLookup.get(cleanKey) || shortLookup.get(shortKey);
+            url = resolved
+              ? resolved + anchor
+              : '/' + cleanKey.split('/').map((s) => s.replace(/\s+/g, '-')).join('/') + anchor;
+          }
+
+          newNodes.push({
+            type: 'link',
+            url,
+            children: [{ type: 'text', value: label }],
+          });
+        }
+
+        lastIndex = match.index + match[0].length;
+      }
+
+      if (newNodes.length > 0) {
+        if (lastIndex < text.length) {
+          newNodes.push({ type: 'text', value: text.slice(lastIndex) });
+        }
+        parent.children.splice(index, 1, ...newNodes);
+        return index + newNodes.length;
+      }
+    });
 
     if (isTextDoc) {
       visit(tree, 'link', (node, index, parent) => {
@@ -149,6 +234,7 @@ export function remarkAutoLink() {
       }
     });
 
+    // 2. Auto-link first plain-text mention of any known page/character
     visit(tree, 'text', (node, index, parent) => {
       if (!parent || index === undefined) return;
       if (['link', 'heading', 'inlineCode', 'code'].includes(parent.type)) return;
@@ -191,5 +277,3 @@ export function remarkAutoLink() {
     });
   };
 }
-
-
