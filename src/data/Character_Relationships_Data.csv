@@ -1073,10 +1073,10 @@ Bee,,Vi
 Vi,,Bee
 Bee,,X
 X,,Bee
-Bee,,Zayne
-Zayne,,Bee
-Bee,Spouse,Zeph
-Zeph,Spouse,Bee
+Bee,Spouse,Zayne
+Zayne,Spouse,Bee
+Bee,,Zeph
+Zeph,,Bee
 Bee,,Zero
 Zero,,Bee
 Birde,,Brook
