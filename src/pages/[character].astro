@@ -454,7 +454,7 @@ const Content = rendered?.Content;
   }
 </script>
 <style>
-  .char-top-grid { display: grid; grid-template-columns: 280px 1fr; gap: 2rem; align-items: stretch; margin-bottom: 1.75rem; }
+  .char-top-grid { display: grid; grid-template-columns: 300px 1fr; gap: 2rem; align-items: stretch; margin-bottom: 1.75rem; }
   @media (max-width: 780px) { .char-top-grid { grid-template-columns: 1fr; } }
   .char-left-col { display: flex; flex-direction: column; align-items: center; text-align: center; background: var(--bg-sidebar, #16161b); border: 1px solid var(--border-color, #2b2b33); border-radius: 8px; padding: 1.25rem 1rem; }
   .char-identity { display: flex; flex-direction: column; align-items: center; width: 100%; }
@@ -540,7 +540,7 @@ const Content = rendered?.Content;
   .rel-group-title { margin-top: 0.55rem; padding-top: 0.35rem; border-top: 1px solid var(--border-color, #333); width: 100%; text-align: center; font-size: 0.82rem; font-weight: 600; text-transform: uppercase; letter-spacing: 0.06em; color: var(--text-muted, #9aa0a6); }
   .character-playlist-section { margin-top: 2rem; background: var(--bg-sidebar, #16161b); border: 1px solid var(--border-color, #2b2b33); border-radius: 8px; padding: 1rem 1.25rem 1.25rem; }
   .character-playlist-section h2 { margin: 0 0 0.85rem 0; text-align: center; font-size: 1.15rem; }
-  .spotify-embed { display: block; border-radius: 12px; border: none; }
+  .spotify-embed { display: block !important; width: 100% !important; height: 352px !important; min-height: 352px; border-radius: 12px; border: 0; }
   .lightbox { position: fixed; inset: 0; background: rgba(10, 10, 14, 0.92); display: flex; align-items: center; justify-content: center; z-index: 9999; padding: 2rem; }
   .lightbox.hidden { display: none; }
   .lb-content { max-width: 85vw; max-height: 85vh; display: flex; flex-direction: column; align-items: center; }
