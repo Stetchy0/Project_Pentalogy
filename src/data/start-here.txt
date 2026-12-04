@@ -1,0 +1,44 @@
+# ==============================================================================
+# CHARACTER PAGE TEMPLATE CONFIG (start-here.txt)
+# ==============================================================================
+# Configure what rows and widgets appear on every character page.
+# Lines starting with '#' are comments and are ignored by the site.
+#
+# FORMAT PER LINE:
+#   widget_type | csv_column | display_label | format
+#
+# AVAILABLE WIDGET TYPES:
+#   overview_row   -> Adds a row to the left "Basic Overview" table (or a button below it)
+#   meta_box       -> Adds a stat callout box at the top of the character body
+#   markdown       -> Renders the character's .md file from src/content/bios/
+#   relationships  -> Renders the grouped relationship portrait grid
+#   playlist       -> Renders the embedded Spotify playlist player at the bottom
+#
+# AVAILABLE FORMAT OPTIONS:
+#   text           -> Standard plain text (default)
+#   autolink       -> Automatically turns wiki page & character names into links
+#   button         -> Renders a full-width button beneath the Basic Overview table
+#   collapsible:X  -> (For markdown) Collapses the '## X' heading into an accordion
+#   grid / spotify -> Standard display modes for relationships and playlist
+# ==============================================================================
+
+# --- Left Card: Basic Overview Rows & Buttons ---
+overview_row | aka | Also Known As | text
+overview_row | age | Age | text
+overview_row | gender | Gender | text
+overview_row | sexuality | Sexuality | text
+overview_row | height | Height | text
+overview_row | trope | Trope/s | text
+overview_row | motifs | Motifs | text
+overview_row | origin | Origin | autolink
+overview_row | affiliation | Affiliation | autolink
+overview_row | artfight | Art Fight Profile | button
+
+# --- Main Body: Top Stat Callouts, Bio & Dossier ---
+meta_box | first_ment | First mentioned | text
+meta_box | first_app | First appearance | text
+markdown | bio_file | Brief & Dossier | collapsible:Dossier
+
+# --- Lower Sections: Relationships & Music ---
+relationships | relationships_csv | Relationships | grid
+playlist | playlist | Character Playlist | spotify
