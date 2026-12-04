@@ -1012,14 +1012,14 @@ for (const entry of filteredEntries) {
       var cx = rect.width / 2, cy = rect.height / 2;
       for (var i = 0; i < nodes.length; i++) {
         var a = nodes[i];
-        a.vx += (cx - a.x) * 0.0022;
-        a.vy += (cy - a.y) * 0.0022;
+        a.vx += (cx - a.x) * 0.0005;
+        a.vy += (cy - a.y) * 0.0005;
         for (var j = i + 1; j < nodes.length; j++) {
           var b = nodes[j];
           var dx = a.x - b.x, dy = a.y - b.y;
           var distSq = dx * dx + dy * dy + 1;
           if (distSq < 45000) {
-            var force = 110 / Math.max(distSq, 350);
+            var force = 45 / Math.max(distSq, 600);
             a.vx += dx * force; a.vy += dy * force;
             b.vx -= dx * force; b.vy -= dy * force;
           }
@@ -1029,7 +1029,7 @@ for (const entry of filteredEntries) {
         var e = edges[k];
         var dx = e.target.x - e.source.x, dy = e.target.y - e.source.y;
         var dist = Math.sqrt(dx * dx + dy * dy) || 1;
-        var pull = (dist - 105) * 0.0035;
+        var pull = (dist - 125) * 0.0012;
         var px = (dx / dist) * pull, py = (dy / dist) * pull;
         e.source.vx += px; e.source.vy += py;
         e.target.vx -= px; e.target.vy -= py;
@@ -1037,7 +1037,7 @@ for (const entry of filteredEntries) {
       for (var m = 0; m < nodes.length; m++) {
         var n = nodes[m];
         if (n === draggingNode) continue;
-        n.vx *= 0.72; n.vy *= 0.72; if (Math.abs(n.vx) < 0.04) n.vx = 0; if (Math.abs(n.vy) < 0.04) n.vy = 0;
+        n.vx *= 0.62; n.vy *= 0.62; if (Math.abs(n.vx) < 0.04) n.vx = 0; if (Math.abs(n.vy) < 0.04) n.vy = 0;
         n.x += n.vx; n.y += n.vy;
       }
     }
@@ -1350,14 +1350,14 @@ for (const entry of filteredEntries) {
       var cx = rect.width / 2, cy = rect.height / 2;
       for (var i = 0; i < nodes.length; i++) {
         var a = nodes[i];
-        a.vx += (cx - a.x) * 0.0022;
-        a.vy += (cy - a.y) * 0.0022;
+        a.vx += (cx - a.x) * 0.0005;
+        a.vy += (cy - a.y) * 0.0005;
         for (var j = i + 1; j < nodes.length; j++) {
           var b = nodes[j];
           var dx = a.x - b.x, dy = a.y - b.y;
           var distSq = dx * dx + dy * dy + 1;
           if (distSq < 45000) {
-            var force = 110 / Math.max(distSq, 350);
+            var force = 45 / Math.max(distSq, 600);
             a.vx += dx * force; a.vy += dy * force;
             b.vx -= dx * force; b.vy -= dy * force;
           }
@@ -1367,7 +1367,7 @@ for (const entry of filteredEntries) {
         var e = edges[k];
         var dx = e.target.x - e.source.x, dy = e.target.y - e.source.y;
         var dist = Math.sqrt(dx * dx + dy * dy) || 1;
-        var pull = (dist - 105) * 0.0035;
+        var pull = (dist - 125) * 0.0012;
         var px = (dx / dist) * pull, py = (dy / dist) * pull;
         e.source.vx += px; e.source.vy += py;
         e.target.vx -= px; e.target.vy -= py;
@@ -1375,7 +1375,7 @@ for (const entry of filteredEntries) {
       for (var m = 0; m < nodes.length; m++) {
         var n = nodes[m];
         if (n === draggingNode) continue;
-        n.vx *= 0.72; n.vy *= 0.72; if (Math.abs(n.vx) < 0.04) n.vx = 0; if (Math.abs(n.vy) < 0.04) n.vy = 0;
+        n.vx *= 0.62; n.vy *= 0.62; if (Math.abs(n.vx) < 0.04) n.vx = 0; if (Math.abs(n.vy) < 0.04) n.vy = 0;
         n.x += n.vx; n.y += n.vy;
       }
     }
