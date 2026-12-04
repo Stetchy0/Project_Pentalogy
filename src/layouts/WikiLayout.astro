@@ -152,24 +152,60 @@ const formatLabel = (str: string) => {
     .join(' ');
 };
 
-// 4. Load characters from CSV
+// 4. Load characters that have either a thumbnail OR at least one filled relationship
 const coreCsvPath = path.resolve('./src/data/Character_Core_Data.csv');
-let characters: { name: string; slug: string }[] = [];
+const relCsvPath = path.resolve('./src/data/Character_Relationships_Data.csv');
+const thumbDir = path.resolve('./public/thumbnails');
+const validCharsMap = new Map<string, string>();
+const imageExts = new Set(['.png', '.jpg', '.jpeg', '.webp', '.gif']);
+
+const thumbSet = new Set<string>();
+if (fs.existsSync(thumbDir)) {
+  fs.readdirSync(thumbDir).forEach((file) => {
+    const ext = path.extname(file).toLowerCase();
+    const base = path.parse(file).name.trim();
+    if (imageExts.has(ext) && base && !/\d+$/.test(base) && base.toLowerCase() !== 'placeholder') {
+      thumbSet.add(base.toLowerCase());
+      validCharsMap.set(base.toLowerCase(), base);
+    }
+  });
+}
+
+const connectedSet = new Set<string>();
+if (fs.existsSync(relCsvPath)) {
+  const relRows = Papa.parse(fs.readFileSync(relCsvPath, 'utf-8'), {
+    header: true,
+    skipEmptyLines: true,
+    transformHeader: (h: string) => h.trim().toLowerCase(),
+  }).data;
+  relRows.forEach((r: any) => {
+    if (r.relation?.trim()) {
+      if (r.character_a?.trim()) connectedSet.add(r.character_a.trim().toLowerCase());
+      if (r.character_b?.trim()) connectedSet.add(r.character_b.trim().toLowerCase());
+    }
+  });
+}
+
 if (fs.existsSync(coreCsvPath)) {
   const coreData = Papa.parse(fs.readFileSync(coreCsvPath, 'utf-8'), {
     header: true,
-    skipEmptyLines: true, transformHeader: (h: string) => h.trim().toLowerCase(),
+    skipEmptyLines: true,
+    transformHeader: (h: string) => h.trim().toLowerCase(),
   }).data;
-  characters = coreData
-    .map((row: any) => row.character?.trim())
-    .filter(Boolean)
-    .sort((a: string, b: string) => a.localeCompare(b))
-    .map((name: string) => ({
-      name,
-      slug: '/' + name.toLowerCase().replace(/\s+/g, '-'),
-    }));
+  coreData.forEach((row: any) => {
+    const n = row.character?.trim();
+    if (n && (thumbSet.has(n.toLowerCase()) || connectedSet.has(n.toLowerCase()))) {
+      validCharsMap.set(n.toLowerCase(), n);
+    }
+  });
 }
 
+const characters = Array.from(validCharsMap.values())
+  .sort((a, b) => a.localeCompare(b))
+  .map((name) => ({
+    name,
+    slug: '/' + name.toLowerCase().replace(/\s+/g, '-'),
+  }));
 // 5. Build recursive folder tree + subheadings from src/content/wiki
 type HeadingItem = { depth: number; slug: string; text: string };
 type PageItem = { title: string; url: string; headings: HeadingItem[] };
@@ -523,6 +559,8 @@ for (const entry of filteredEntries) {
   </style>
 </body>
 </html>
+
+
 
 
 

@@ -8,16 +8,153 @@ import WikiLayout from '../layouts/WikiLayout.astro';
 export async function getStaticPaths() {
   const coreCsvPath = path.resolve('./src/data/Character_Core_Data.csv');
   const relCsvPath = path.resolve('./src/data/Character_Relationships_Data.csv');
+  const thumbDir = path.resolve('./public/thumbnails');
+  const imageExts = new Set(['.png', '.jpg', '.jpeg', '.webp', '.gif']);
 
-  const coreData = Papa.parse(fs.readFileSync(coreCsvPath, 'utf-8'), {
-    header: true,
-    skipEmptyLines: true, transformHeader: (h: string) => h.trim().toLowerCase(),
-  }).data;
+  const parsedCore = fs.existsSync(coreCsvPath)
+    ? Papa.parse(fs.readFileSync(coreCsvPath, 'utf-8'), {
+        header: true,
+        skipEmptyLines: true,
+        transformHeader: (h: string) => h.trim().toLowerCase(),
+      })
+    : { data: [], meta: { fields: [] } };
 
-  const relData = Papa.parse(fs.readFileSync(relCsvPath, 'utf-8'), {
-    header: true,
-    skipEmptyLines: true, transformHeader: (h: string) => h.trim().toLowerCase(),
-  }).data;
+  let coreData: any[] = (parsedCore.data as any[]).filter(
+    (row: any) => row.character && row.character.trim() !== ''
+  );
+
+  const parsedRel = fs.existsSync(relCsvPath)
+    ? Papa.parse(fs.readFileSync(relCsvPath, 'utf-8'), {
+        header: true,
+        skipEmptyLines: true,
+        transformHeader: (h: string) => h.trim().toLowerCase(),
+      })
+    : { data: [], meta: { fields: ['character_a', 'relation', 'character_b'] } };
+
+  let relData: any[] = parsedRel.data as any[];
+
+  // 1. Collect all base thumbnail names from public/thumbnails
+  const thumbNamesMap = new Map<string, string>();
+  if (fs.existsSync(thumbDir)) {
+    for (const file of fs.readdirSync(thumbDir)) {
+      const ext = path.extname(file).toLowerCase();
+      if (!imageExts.has(ext)) continue;
+      const baseName = path.parse(file).name.trim();
+      if (baseName && !/\d+$/.test(baseName) && baseName.toLowerCase() !== 'placeholder') {
+        thumbNamesMap.set(baseName.toLowerCase(), baseName);
+      }
+    }
+  }
+
+  // 2. Collect all characters that have at least one non-empty relationship
+  const connectedChars = new Set<string>();
+  relData.forEach((r: any) => {
+    const relLabel = r.relation?.trim();
+    if (relLabel) {
+      if (r.character_a?.trim()) connectedChars.add(r.character_a.trim().toLowerCase());
+      if (r.character_b?.trim()) connectedChars.add(r.character_b.trim().toLowerCase());
+    }
+  });
+
+  // 3. Add missing rows for any new thumbnail characters
+  const existingCoreNames = new Set(coreData.map((r: any) => r.character.trim().toLowerCase()));
+  let coreChanged = false;
+
+  for (const [lowerName, displayName] of thumbNamesMap.entries()) {
+    if (!existingCoreNames.has(lowerName)) {
+      existingCoreNames.add(lowerName);
+      coreData.push({
+        character: displayName,
+        full_name: displayName,
+        aka: '',
+        gender: '',
+        age: '',
+        sexuality: '',
+        height: '',
+        trope: '',
+        motifs: '',
+        first_ment: '',
+        first_app: '',
+        playlist: '',
+        origin: '',
+        affiliation: '',
+        artfight: '',
+      });
+      coreChanged = true;
+    }
+  }
+
+  // 4. Prune any character that has NEITHER a thumbnail NOR an active connection
+  const beforeCount = coreData.length;
+  coreData = coreData.filter((row: any) => {
+    const lower = row.character.trim().toLowerCase();
+    return thumbNamesMap.has(lower) || connectedChars.has(lower);
+  });
+  if (coreData.length !== beforeCount) coreChanged = true;
+
+  if (coreChanged && fs.existsSync(coreCsvPath)) {
+    const headers =
+      parsedCore.meta.fields && parsedCore.meta.fields.length > 0
+        ? parsedCore.meta.fields
+        : [
+            'character',
+            'full_name',
+            'aka',
+            'gender',
+            'age',
+            'sexuality',
+            'height',
+            'trope',
+            'motifs',
+            'first_ment',
+            'first_app',
+            'playlist',
+            'origin',
+            'affiliation',
+            'artfight',
+          ];
+    fs.writeFileSync(coreCsvPath, Papa.unparse(coreData, { columns: headers }) + '\n', 'utf-8');
+  }
+
+  // 5. Sync Character_Relationships_Data.csv: prune orphan pairs & add missing pairs for valid characters
+  if (fs.existsSync(relCsvPath)) {
+    const validLowerSet = new Set(coreData.map((c: any) => c.character.trim().toLowerCase()));
+    const beforeRelCount = relData.length;
+
+    relData = relData.filter((r: any) => {
+      const a = r.character_a?.trim().toLowerCase();
+      const b = r.character_b?.trim().toLowerCase();
+      return a && b && validLowerSet.has(a) && validLowerSet.has(b);
+    });
+
+    let relChanged = relData.length !== beforeRelCount;
+
+    const existingPairs = new Set<string>();
+    relData.forEach((r: any) => {
+      existingPairs.add(`${r.character_a.trim().toLowerCase()}|||${r.character_b.trim().toLowerCase()}`);
+    });
+
+    const validNames = coreData.map((c: any) => c.character.trim());
+    for (const a of validNames) {
+      for (const b of validNames) {
+        if (a.toLowerCase() === b.toLowerCase()) continue;
+        const key = `${a.toLowerCase()}|||${b.toLowerCase()}`;
+        if (!existingPairs.has(key)) {
+          existingPairs.add(key);
+          relData.push({ character_a: a, relation: '', character_b: b });
+          relChanged = true;
+        }
+      }
+    }
+
+    if (relChanged) {
+      const relHeaders =
+        parsedRel.meta.fields && parsedRel.meta.fields.length > 0
+          ? parsedRel.meta.fields
+          : ['character_a', 'relation', 'character_b'];
+      fs.writeFileSync(relCsvPath, Papa.unparse(relData, { columns: relHeaders }) + '\n', 'utf-8');
+    }
+  }
 
   const bioEntries = await getCollection('bios');
   const wikiEntries = await getCollection('wiki');
@@ -60,7 +197,7 @@ export async function getStaticPaths() {
     str.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
 
   const autoLinkCell = (rawText?: string) => {
-    if (!rawText || !rawText.trim()) return 'N/A';
+    if (!rawText || !rawText.trim()) return '';
     let text = rawText.trim();
 
     // First convert explicit [[Target|Label]] or [[Target]] wikilinks
@@ -188,7 +325,7 @@ export async function getStaticPaths() {
   });
 }
 
-const { info, bioEntry, portraits, galleryImages, groupedRelations, originHtml, affiliationHtml } = Astro.props;
+const { info, bioEntry, portraits, galleryImages, groupedRelations, originHtml, affiliationHtml, playlistEmbedUrl } = Astro.props;
 const { Content } = bioEntry ? await render(bioEntry) : { Content: null };
 ---
 
@@ -211,11 +348,7 @@ const { Content } = bioEntry ? await render(bioEntry) : { Content: null };
               </div>
             )}
           </div>
-          {info.playlist && (
-            <p class="playlist-link">
-              <a href={info.playlist} target="_blank" rel="noopener noreferrer">Character Playlist</a>
-            </p>
-          )}
+
         </div>
 
         <section class="basic-overview">
@@ -308,6 +441,22 @@ const { Content } = bioEntry ? await render(bioEntry) : { Content: null };
         )}
       </aside>
     </div>
+
+    {playlistEmbedUrl && (
+      <section class="character-playlist-section">
+        <h2>Character Playlist</h2>
+        <iframe
+          class="spotify-embed"
+          src={playlistEmbedUrl}
+          width="100%"
+          height="352"
+          frameborder="0"
+          allow="autoplay; clipboard-write; encrypted-media; fullscreen; picture-in-picture"
+          loading="lazy"
+          title={`${info.character} Spotify Playlist`}
+        ></iframe>
+      </section>
+    )}
 
     <div id="wiki-lightbox" class="lightbox hidden" aria-hidden="true">
       <button type="button" id="lb-close" class="lb-btn lb-close" aria-label="Close">&times;</button>
@@ -670,6 +819,23 @@ const { Content } = bioEntry ? await render(bioEntry) : { Content: null };
   .rel-thumb-box img { max-width: 100%; max-height: 100%; width: auto; height: auto; object-fit: contain; }
   .rel-name { font-size: 0.85rem; font-weight: 500; text-align: center; line-height: 1.2; word-break: break-word; }
   .rel-group-title { margin-top: 0.55rem; padding-top: 0.35rem; border-top: 1px solid var(--border-color, #333); width: 100%; text-align: center; font-size: 0.82rem; font-weight: 600; text-transform: uppercase; letter-spacing: 0.06em; color: var(--text-muted, #9aa0a6); }
+    .character-playlist-section {
+    margin-top: 2rem;
+    background: var(--bg-sidebar, #16161b);
+    border: 1px solid var(--border-color, #2b2b33);
+    border-radius: 8px;
+    padding: 1rem 1.25rem 1.25rem;
+  }
+  .character-playlist-section h2 {
+    margin: 0 0 0.85rem 0;
+    text-align: center;
+    font-size: 1.15rem;
+  }
+  .spotify-embed {
+    display: block;
+    border-radius: 12px;
+    border: none;
+  }
   .lightbox { position: fixed; inset: 0; background: rgba(10, 10, 14, 0.92); display: flex; align-items: center; justify-content: center; z-index: 9999; padding: 2rem; }
   .lightbox.hidden { display: none; }
   .lb-content { max-width: 85vw; max-height: 85vh; display: flex; flex-direction: column; align-items: center; }
@@ -681,6 +847,15 @@ const { Content } = bioEntry ? await render(bioEntry) : { Content: null };
   .lb-prev { left: 1.25rem; top: 50%; transform: translateY(-50%); }
   .lb-next { right: 1.25rem; top: 50%; transform: translateY(-50%); }
 </style>
+
+
+
+
+
+
+
+
+
 
 
 
