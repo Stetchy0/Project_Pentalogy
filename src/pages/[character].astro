@@ -184,12 +184,24 @@ export async function getStaticPaths() {
     const bioEntry = bioEntries.find((b) => b.id.replace(/\.md$/i, '').trim().toLowerCase() === charName.toLowerCase());
     const portraits = findAllPortraits(charName);
 
-    const artFolder = path.resolve(`./public/art/${charName}`);
+    const artRoot = path.resolve('./public/art');
+    let actualArtFolderName = '';
+    if (fs.existsSync(artRoot)) {
+      const matchedDir = fs.readdirSync(artRoot, { withFileTypes: true }).find(
+        (d) => d.isDirectory() && d.name.toLowerCase() === charName.toLowerCase()
+      );
+      if (matchedDir) actualArtFolderName = matchedDir.name;
+    }
+
     let galleryImages: { src: string; caption: string }[] = [];
-    if (fs.existsSync(artFolder)) {
+    if (actualArtFolderName) {
+      const artFolder = path.join(artRoot, actualArtFolderName);
       galleryImages = fs.readdirSync(artFolder)
         .filter((f) => imageExts.has(path.extname(f).toLowerCase()))
-        .map((f) => ({ src: `/art/${encodeURIComponent(charName)}/${encodeURIComponent(f)}`, caption: path.parse(f).name }));
+        .map((f) => ({
+          src: `/art/${encodeURIComponent(actualArtFolderName)}/${encodeURIComponent(f)}`,
+          caption: path.parse(f).name,
+        }));
     }
 
     const groupedRelations: Record<string, { name: string; slug: string; thumb: string }[]> = {};
@@ -338,16 +350,7 @@ const Content = rendered?.Content;
     {playlistEmbedUrl && (
       <section class="character-playlist-section">
         <h2>Character Playlist</h2>
-        <iframe
-          class="spotify-embed"
-          src={playlistEmbedUrl}
-          width="100%"
-          height="352"
-          frameborder="0"
-          allow="autoplay; clipboard-write; encrypted-media; fullscreen; picture-in-picture"
-          loading="lazy"
-          title={`${info.character} Spotify Playlist`}
-        ></iframe>
+        <iframe class="spotify-embed" src={playlistEmbedUrl} width="100%" height="352" frameborder="0" allow="autoplay; clipboard-write; encrypted-media; fullscreen; picture-in-picture" loading="lazy" title={`${info.character} Spotify Playlist`}></iframe>
       </section>
     )}
 
