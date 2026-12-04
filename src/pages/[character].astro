@@ -1,4 +1,4 @@
-﻿---
+---
 import fs from 'node:fs';
 import path from 'node:path';
 import Papa from 'papaparse';
@@ -231,7 +231,6 @@ export async function getStaticPaths() {
 
     return safe;
   };
-  const thumbDir = path.resolve('./public/thumbnails');
   const thumbFiles = fs.existsSync(thumbDir) ? fs.readdirSync(thumbDir) : [];
 
   const getPortraitVariants = (charName: string) => {
