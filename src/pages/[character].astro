@@ -153,7 +153,7 @@ export async function getStaticPaths() {
   const toSpotifyEmbed = (rawUrl?: string) => {
     if (!rawUrl || !rawUrl.trim()) return '';
     const match = rawUrl.trim().match(/open\.spotify\.com\/(?:intl-[a-z]+\/)?(?:embed\/)?playlist\/([a-zA-Z0-9]+)/i);
-    return match && match[1] ? `https://spotify.com{match[1]}?utm_source=generator&theme=0` : '';
+    return match && match[1] ? `https://open.spotify.com/embed/playlist/${match[1]}?utm_source=generator&theme=0` : '';
   };
 
   const findThumbnail = (charName: string) => {
