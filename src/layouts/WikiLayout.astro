@@ -951,7 +951,7 @@ for (const entry of filteredEntries) {
     var loaded = false, animId = null, localOnly = false;
     var panX = 0, panY = 0, zoom = 1;
     var draggingNode = null, isPanning = false, dragMoved = false, hoveredNode = null;
-    var panStartX = 0, panStartY = 0;
+    var panStartX = 0, panStartY = 0, simAlpha = 1;
 
     function getThemeColors() {
       var st = getComputedStyle(document.body);
@@ -1004,10 +1004,16 @@ for (const entry of filteredEntries) {
           edges.push({ source: s, target: t });
         }
       });
-      panX = 0; panY = 0; zoom = 1;
+      panX = 0; panY = 0; zoom = 1; simAlpha = 1;
     }
 
     function stepPhysics() {
+      if (simAlpha <= 0.005 && !draggingNode) return;
+      if (!draggingNode) {
+        simAlpha *= 0.965;
+      } else {
+        simAlpha = Math.max(simAlpha, 0.25);
+      }
       var rect = canvas.getBoundingClientRect();
       var cx = rect.width / 2, cy = rect.height / 2;
       for (var i = 0; i < nodes.length; i++) {
@@ -1038,7 +1044,7 @@ for (const entry of filteredEntries) {
         var n = nodes[m];
         if (n === draggingNode) continue;
         n.vx *= 0.62; n.vy *= 0.62; if (Math.abs(n.vx) < 0.04) n.vx = 0; if (Math.abs(n.vy) < 0.04) n.vy = 0;
-        n.x += n.vx; n.y += n.vy;
+        n.x += n.vx * simAlpha; n.y += n.vy * simAlpha;
       }
     }
 
@@ -1289,7 +1295,7 @@ for (const entry of filteredEntries) {
     var loaded = false, animId = null, localOnly = false;
     var panX = 0, panY = 0, zoom = 1;
     var draggingNode = null, isPanning = false, dragMoved = false, hoveredNode = null;
-    var panStartX = 0, panStartY = 0;
+    var panStartX = 0, panStartY = 0, simAlpha = 1;
 
     function getThemeColors() {
       var st = getComputedStyle(document.body);
@@ -1342,10 +1348,16 @@ for (const entry of filteredEntries) {
           edges.push({ source: s, target: t });
         }
       });
-      panX = 0; panY = 0; zoom = 1;
+      panX = 0; panY = 0; zoom = 1; simAlpha = 1;
     }
 
     function stepPhysics() {
+      if (simAlpha <= 0.005 && !draggingNode) return;
+      if (!draggingNode) {
+        simAlpha *= 0.965;
+      } else {
+        simAlpha = Math.max(simAlpha, 0.25);
+      }
       var rect = canvas.getBoundingClientRect();
       var cx = rect.width / 2, cy = rect.height / 2;
       for (var i = 0; i < nodes.length; i++) {
@@ -1376,7 +1388,7 @@ for (const entry of filteredEntries) {
         var n = nodes[m];
         if (n === draggingNode) continue;
         n.vx *= 0.62; n.vy *= 0.62; if (Math.abs(n.vx) < 0.04) n.vx = 0; if (Math.abs(n.vy) < 0.04) n.vy = 0;
-        n.x += n.vx; n.y += n.vy;
+        n.x += n.vx * simAlpha; n.y += n.vy * simAlpha;
       }
     }
 
