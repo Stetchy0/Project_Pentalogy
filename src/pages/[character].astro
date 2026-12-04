@@ -551,4 +551,27 @@ const Content = rendered?.Content;
   .lb-close { top: 1.25rem; right: 1.5rem; font-size: 1.8rem; line-height: 1; }
   .lb-prev { left: 1.25rem; top: 50%; transform: translateY(-50%); }
   .lb-next { right: 1.25rem; top: 50%; transform: translateY(-50%); }
+  .basic-overview .overview-table {
+    width: 100%;
+    table-layout: fixed;
+    border-collapse: collapse;
+    margin: 0;
+  }
+  .basic-overview .overview-table th,
+  .basic-overview .overview-table td {
+    display: table-cell;
+    border: 1px solid var(--border-color, #b5a892);
+    border-radius: 0;
+    padding: 0.42rem 0.55rem;
+    vertical-align: top;
+    background: transparent;
+    box-shadow: none;
+  }
+  .basic-overview .overview-table th {
+    width: 44%;
+    white-space: nowrap;
+    font-weight: 600;
+    color: var(--text-muted, #574e43);
+    background: rgba(0, 0, 0, 0.04);
+  }
 </style>
