@@ -737,23 +737,40 @@ for (const entry of filteredEntries) {
     }
       .search-bar-row {
       display: flex;
-      align-items: center;
+      align-items: stretch;
       gap: 0.4rem;
       width: 100%;
+      margin: 0.45rem 0 0.75rem;
     }
     .search-bar-row input {
       flex: 1;
       min-width: 0;
+      height: 34px;
+      margin: 0 !important;
+      padding: 0 0.6rem;
+      box-sizing: border-box;
+      border: 1px solid var(--border-color);
+      border-radius: 5px;
+      background: var(--bg-card);
+      color: var(--text-main);
+      font-family: inherit;
+      font-size: 0.84rem;
     }
     .graph-open-btn {
       flex-shrink: 0;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      height: 34px;
+      margin: 0 !important;
+      padding: 0 0.65rem;
+      box-sizing: border-box;
       background: var(--bg-card);
       color: var(--accent);
       border: 1px solid var(--border-color);
       border-radius: 5px;
-      padding: 0.42rem 0.55rem;
       font-family: inherit;
-      font-size: 0.78rem;
+      font-size: 0.8rem;
       font-weight: 700;
       cursor: pointer;
       white-space: nowrap;
@@ -1002,7 +1019,7 @@ for (const entry of filteredEntries) {
           var dx = a.x - b.x, dy = a.y - b.y;
           var distSq = dx * dx + dy * dy + 1;
           if (distSq < 45000) {
-            var force = 420 / distSq;
+            var force = 110 / Math.max(distSq, 350);
             a.vx += dx * force; a.vy += dy * force;
             b.vx -= dx * force; b.vy -= dy * force;
           }
@@ -1012,7 +1029,7 @@ for (const entry of filteredEntries) {
         var e = edges[k];
         var dx = e.target.x - e.source.x, dy = e.target.y - e.source.y;
         var dist = Math.sqrt(dx * dx + dy * dy) || 1;
-        var pull = (dist - 85) * 0.008;
+        var pull = (dist - 105) * 0.0035;
         var px = (dx / dist) * pull, py = (dy / dist) * pull;
         e.source.vx += px; e.source.vy += py;
         e.target.vx -= px; e.target.vy -= py;
@@ -1020,7 +1037,7 @@ for (const entry of filteredEntries) {
       for (var m = 0; m < nodes.length; m++) {
         var n = nodes[m];
         if (n === draggingNode) continue;
-        n.vx *= 0.85; n.vy *= 0.85;
+        n.vx *= 0.72; n.vy *= 0.72; if (Math.abs(n.vx) < 0.04) n.vx = 0; if (Math.abs(n.vy) < 0.04) n.vy = 0;
         n.x += n.vx; n.y += n.vy;
       }
     }
@@ -1265,7 +1282,7 @@ for (const entry of filteredEntries) {
           var dx = a.x - b.x, dy = a.y - b.y;
           var distSq = dx * dx + dy * dy + 1;
           if (distSq < 45000) {
-            var force = 420 / distSq;
+            var force = 110 / Math.max(distSq, 350);
             a.vx += dx * force; a.vy += dy * force;
             b.vx -= dx * force; b.vy -= dy * force;
           }
@@ -1275,7 +1292,7 @@ for (const entry of filteredEntries) {
         var e = edges[k];
         var dx = e.target.x - e.source.x, dy = e.target.y - e.source.y;
         var dist = Math.sqrt(dx * dx + dy * dy) || 1;
-        var pull = (dist - 85) * 0.008;
+        var pull = (dist - 105) * 0.0035;
         var px = (dx / dist) * pull, py = (dy / dist) * pull;
         e.source.vx += px; e.source.vy += py;
         e.target.vx -= px; e.target.vy -= py;
@@ -1283,7 +1300,7 @@ for (const entry of filteredEntries) {
       for (var m = 0; m < nodes.length; m++) {
         var n = nodes[m];
         if (n === draggingNode) continue;
-        n.vx *= 0.85; n.vy *= 0.85;
+        n.vx *= 0.72; n.vy *= 0.72; if (Math.abs(n.vx) < 0.04) n.vx = 0; if (Math.abs(n.vy) < 0.04) n.vy = 0;
         n.x += n.vx; n.y += n.vy;
       }
     }
