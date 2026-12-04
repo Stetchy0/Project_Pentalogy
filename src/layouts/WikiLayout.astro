@@ -732,7 +732,155 @@ for (const entry of filteredEntries) {
         transform: translateX(0) !important;
       }
     }
+      .search-bar-row {
+      display: flex;
+      align-items: center;
+      gap: 0.4rem;
+      width: 100%;
+    }
+    .search-bar-row input {
+      flex: 1;
+      min-width: 0;
+    }
+    .graph-open-btn {
+      flex-shrink: 0;
+      background: var(--bg-card);
+      color: var(--accent);
+      border: 1px solid var(--border-color);
+      border-radius: 5px;
+      padding: 0.42rem 0.55rem;
+      font-family: inherit;
+      font-size: 0.78rem;
+      font-weight: 700;
+      cursor: pointer;
+      white-space: nowrap;
+      transition: background-color 0.15s ease, border-color 0.15s ease;
+    }
+    .graph-open-btn:hover {
+      border-color: var(--accent);
+      background: color-mix(in srgb, var(--accent) 14%, var(--bg-card));
+    }
+    .graph-modal {
+      position: fixed;
+      inset: 0;
+      z-index: 2500;
+      background: rgba(15, 13, 10, 0.78);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      padding: 1.25rem;
+    }
+    .graph-modal.hidden {
+      display: none !important;
+    }
+    .graph-modal-box {
+      width: 94vw;
+      height: 88vh;
+      background: var(--bg-main);
+      border: 1px solid var(--border-color);
+      border-radius: 10px;
+      display: flex;
+      flex-direction: column;
+      overflow: hidden;
+      box-shadow: 0 18px 48px rgba(0, 0, 0, 0.45);
+    }
+    .graph-modal-header {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 1rem;
+      padding: 0.65rem 1rem;
+      background: var(--bg-sidebar);
+      border-bottom: 1px solid var(--border-color);
+      flex-wrap: wrap;
+    }
+    .graph-title-wrap {
+      display: flex;
+      align-items: center;
+      gap: 0.85rem;
+      flex-wrap: wrap;
+      color: var(--text-main);
+      font-size: 0.95rem;
+    }
+    .graph-legend {
+      font-size: 0.78rem;
+      color: var(--text-muted);
+      display: inline-flex;
+      align-items: center;
+      gap: 0.3rem;
+    }
+    .dot-char, .dot-wiki {
+      display: inline-block;
+      width: 9px;
+      height: 9px;
+      border-radius: 50%;
+    }
+    .dot-char { background: var(--accent); }
+    .dot-wiki { background: var(--text-muted); }
+    .graph-controls {
+      display: flex;
+      align-items: center;
+      gap: 0.5rem;
+    }
+    .graph-pill-btn {
+      background: var(--bg-card);
+      color: var(--text-main);
+      border: 1px solid var(--border-color);
+      border-radius: 5px;
+      padding: 0.3rem 0.65rem;
+      font-family: inherit;
+      font-size: 0.8rem;
+      font-weight: 600;
+      cursor: pointer;
+    }
+    .graph-pill-btn.active {
+      background: var(--accent);
+      color: var(--bg-main);
+      border-color: var(--accent);
+    }
+    .graph-close-btn {
+      background: transparent;
+      color: var(--text-main);
+      border: 1px solid var(--border-color);
+      border-radius: 5px;
+      font-size: 1.25rem;
+      line-height: 1;
+      padding: 0.2rem 0.55rem;
+      cursor: pointer;
+    }
+    .graph-close-btn:hover {
+      border-color: var(--accent);
+      color: var(--accent);
+    }
+    #obsidian-graph-canvas {
+      flex: 1;
+      width: 100%;
+      height: 100%;
+      display: block;
+      cursor: grab;
+    }
+    #obsidian-graph-canvas:active {
+      cursor: grabbing;
+    }
   </style>
+    <div id="graph-modal" class="graph-modal hidden" aria-hidden="true">
+      <div class="graph-modal-box">
+        <div class="graph-modal-header">
+          <div class="graph-title-wrap">
+            <strong>Interactive World Graph</strong>
+            <span class="graph-legend">
+              <i class="dot-char"></i> Characters &nbsp;
+              <i class="dot-wiki"></i> Lore / Pages &nbsp;·&nbsp; Scroll to zoom, drag to pan, click node to open
+            </span>
+          </div>
+          <div class="graph-controls">
+            <button type="button" id="graph-local-toggle" class="graph-pill-btn">Local View</button>
+            <button type="button" id="close-graph-btn" class="graph-close-btn" aria-label="Close Graph">&times;</button>
+          </div>
+        </div>
+        <canvas id="obsidian-graph-canvas"></canvas>
+      </div>
+    </div>
 <script is:inline>
   (function () {
     function initMenu() {
@@ -769,7 +917,270 @@ for (const entry of filteredEntries) {
     }
   })();
 </script>
-  </body>
+  <script is:inline>
+  (function () {
+    var openBtn = document.getElementById('open-graph-btn');
+    var modal = document.getElementById('graph-modal');
+    var closeBtn = document.getElementById('close-graph-btn');
+    var localBtn = document.getElementById('graph-local-toggle');
+    var canvas = document.getElementById('obsidian-graph-canvas');
+    if (!openBtn || !modal || !canvas) return;
+
+    var ctx = canvas.getContext('2d');
+    var allNodes = [], allEdges = [], nodes = [], edges = [];
+    var loaded = false, animId = null, localOnly = false;
+    var panX = 0, panY = 0, zoom = 1;
+    var draggingNode = null, isPanning = false, dragMoved = false, hoveredNode = null;
+    var panStartX = 0, panStartY = 0;
+
+    function getThemeColors() {
+      var st = getComputedStyle(document.body);
+      return {
+        accent: st.getPropertyValue('--accent').trim() || '#6e3b1e',
+        muted: st.getPropertyValue('--text-muted').trim() || '#574e43',
+        text: st.getPropertyValue('--text-main').trim() || '#1f1b16',
+        border: st.getPropertyValue('--border-color').trim() || '#b5a892'
+      };
+    }
+
+    function resizeCanvas() {
+      var rect = canvas.getBoundingClientRect();
+      var dpr = window.devicePixelRatio || 1;
+      canvas.width = rect.width * dpr;
+      canvas.height = rect.height * dpr;
+      ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    }
+
+    function applyFilter() {
+      var currentPath = window.location.pathname.replace(/\/$/, '').toLowerCase() || '/';
+      if (!localOnly || currentPath === '/') {
+        nodes = allNodes.map(function (n) { return Object.assign({}, n); });
+      } else {
+        var keep = new Set([currentPath]);
+        allEdges.forEach(function (e) {
+          if (e.source === currentPath) keep.add(e.target);
+          if (e.target === currentPath) keep.add(e.source);
+        });
+        nodes = allNodes.filter(function (n) { return keep.has(n.id); }).map(function (n) { return Object.assign({}, n); });
+      }
+
+      var nodeById = new Map();
+      var rect = canvas.getBoundingClientRect();
+      nodes.forEach(function (n, i) {
+        var angle = (i / Math.max(1, nodes.length)) * Math.PI * 2;
+        var rad = 60 + Math.random() * 180;
+        n.x = rect.width / 2 + Math.cos(angle) * rad;
+        n.y = rect.height / 2 + Math.sin(angle) * rad;
+        n.vx = 0; n.vy = 0; n.degree = 0;
+        nodeById.set(n.id, n);
+      });
+
+      edges = [];
+      allEdges.forEach(function (e) {
+        var s = nodeById.get(e.source);
+        var t = nodeById.get(e.target);
+        if (s && t) {
+          s.degree++; t.degree++;
+          edges.push({ source: s, target: t });
+        }
+      });
+      panX = 0; panY = 0; zoom = 1;
+    }
+
+    function stepPhysics() {
+      var rect = canvas.getBoundingClientRect();
+      var cx = rect.width / 2, cy = rect.height / 2;
+      for (var i = 0; i < nodes.length; i++) {
+        var a = nodes[i];
+        a.vx += (cx - a.x) * 0.0022;
+        a.vy += (cy - a.y) * 0.0022;
+        for (var j = i + 1; j < nodes.length; j++) {
+          var b = nodes[j];
+          var dx = a.x - b.x, dy = a.y - b.y;
+          var distSq = dx * dx + dy * dy + 1;
+          if (distSq < 45000) {
+            var force = 420 / distSq;
+            a.vx += dx * force; a.vy += dy * force;
+            b.vx -= dx * force; b.vy -= dy * force;
+          }
+        }
+      }
+      for (var k = 0; k < edges.length; k++) {
+        var e = edges[k];
+        var dx = e.target.x - e.source.x, dy = e.target.y - e.source.y;
+        var dist = Math.sqrt(dx * dx + dy * dy) || 1;
+        var pull = (dist - 85) * 0.008;
+        var px = (dx / dist) * pull, py = (dy / dist) * pull;
+        e.source.vx += px; e.source.vy += py;
+        e.target.vx -= px; e.target.vy -= py;
+      }
+      for (var m = 0; m < nodes.length; m++) {
+        var n = nodes[m];
+        if (n === draggingNode) continue;
+        n.vx *= 0.85; n.vy *= 0.85;
+        n.x += n.vx; n.y += n.vy;
+      }
+    }
+
+    function drawGraph() {
+      var rect = canvas.getBoundingClientRect();
+      ctx.clearRect(0, 0, rect.width, rect.height);
+      var colors = getThemeColors();
+      var currentPath = window.location.pathname.replace(/\/$/, '').toLowerCase() || '/';
+
+      ctx.save();
+      ctx.translate(panX, panY);
+      ctx.scale(zoom, zoom);
+
+      var neighborSet = new Set();
+      if (hoveredNode) {
+        neighborSet.add(hoveredNode.id);
+        edges.forEach(function (e) {
+          if (e.source === hoveredNode) neighborSet.add(e.target.id);
+          if (e.target === hoveredNode) neighborSet.add(e.source.id);
+        });
+      }
+
+      for (var i = 0; i < edges.length; i++) {
+        var e = edges[i];
+        var active = !hoveredNode || (e.source === hoveredNode || e.target === hoveredNode);
+        ctx.beginPath();
+        ctx.moveTo(e.source.x, e.source.y);
+        ctx.lineTo(e.target.x, e.target.y);
+        ctx.strokeStyle = active && hoveredNode ? colors.accent : colors.border;
+        ctx.globalAlpha = hoveredNode ? (active ? 0.85 : 0.12) : 0.45;
+        ctx.lineWidth = active && hoveredNode ? 1.6 : 1;
+        ctx.stroke();
+      }
+
+      for (var j = 0; j < nodes.length; j++) {
+        var n = nodes[j];
+        var isCurrent = n.id === currentPath;
+        var isDimmed = hoveredNode && !neighborSet.has(n.id);
+        var radius = Math.min(11, 4.2 + Math.sqrt(n.degree || 0) * 1.15);
+        ctx.globalAlpha = isDimmed ? 0.2 : 1;
+        ctx.beginPath();
+        ctx.arc(n.x, n.y, radius, 0, Math.PI * 2);
+        ctx.fillStyle = n.group === 'character' ? colors.accent : colors.muted;
+        ctx.fill();
+        if (isCurrent || n === hoveredNode) {
+          ctx.lineWidth = 2.5;
+          ctx.strokeStyle = colors.text;
+          ctx.stroke();
+        }
+        if (zoom >= 0.65 || n === hoveredNode || isCurrent || (hoveredNode && neighborSet.has(n.id))) {
+          ctx.font = (n === hoveredNode || isCurrent ? 'bold ' : '') + '11px Georgia, serif';
+          ctx.fillStyle = colors.text;
+          ctx.textAlign = 'center';
+          ctx.fillText(n.label, n.x, n.y + radius + 12);
+        }
+      }
+
+      ctx.restore();
+      stepPhysics();
+      animId = requestAnimationFrame(drawGraph);
+    }
+    function screenToWorld(clientX, clientY) {
+      var rect = canvas.getBoundingClientRect();
+      return { x: (clientX - rect.left - panX) / zoom, y: (clientY - rect.top - panY) / zoom };
+    }
+
+    function findNodeAt(wx, wy) {
+      for (var i = nodes.length - 1; i >= 0; i--) {
+        var n = nodes[i];
+        var r = Math.min(14, 7 + Math.sqrt(n.degree || 0) * 1.2);
+        var dx = wx - n.x, dy = wy - n.y;
+        if (dx * dx + dy * dy <= r * r) return n;
+      }
+      return null;
+    }
+
+    canvas.addEventListener('mousedown', function (e) {
+      var pt = screenToWorld(e.clientX, e.clientY);
+      var hit = findNodeAt(pt.x, pt.y);
+      dragMoved = false;
+      if (hit) { draggingNode = hit; }
+      else { isPanning = true; panStartX = e.clientX - panX; panStartY = e.clientY - panY; }
+    });
+
+    window.addEventListener('mousemove', function (e) {
+      if (modal.classList.contains('hidden')) return;
+      var pt = screenToWorld(e.clientX, e.clientY);
+      if (draggingNode) {
+        dragMoved = true;
+        draggingNode.x = pt.x; draggingNode.y = pt.y;
+        draggingNode.vx = 0; draggingNode.vy = 0;
+      } else if (isPanning) {
+        dragMoved = true;
+        panX = e.clientX - panStartX; panY = e.clientY - panStartY;
+      } else {
+        hoveredNode = findNodeAt(pt.x, pt.y);
+        canvas.style.cursor = hoveredNode ? 'pointer' : 'grab';
+      }
+    });
+
+    window.addEventListener('mouseup', function () {
+      if (draggingNode && !dragMoved) { window.location.href = draggingNode.id; }
+      draggingNode = null; isPanning = false;
+    });
+
+    canvas.addEventListener('wheel', function (e) {
+      e.preventDefault();
+      var factor = e.deltaY < 0 ? 1.12 : 0.89;
+      var rect = canvas.getBoundingClientRect();
+      var mx = e.clientX - rect.left, my = e.clientY - rect.top;
+      panX = mx - (mx - panX) * factor;
+      panY = my - (my - panY) * factor;
+      zoom = Math.max(0.25, Math.min(3.5, zoom * factor));
+    }, { passive: false });
+
+    function openGraph() {
+      modal.classList.remove('hidden');
+      modal.setAttribute('aria-hidden', 'false');
+      var sidebar = document.getElementById('wiki-sidebar');
+      var backdrop = document.getElementById('mobile-nav-backdrop');
+      if (sidebar) sidebar.classList.remove('open');
+      if (backdrop) backdrop.classList.remove('open');
+
+      resizeCanvas();
+      if (!loaded) {
+        fetch('/graph.json')
+          .then(function (r) { return r.json(); })
+          .then(function (data) {
+            allNodes = data.nodes || [];
+            allEdges = data.edges || [];
+            loaded = true;
+            applyFilter();
+            if (!animId) drawGraph();
+          });
+      } else {
+        applyFilter();
+        if (!animId) drawGraph();
+      }
+    }
+
+    function closeGraph() {
+      modal.classList.add('hidden');
+      modal.setAttribute('aria-hidden', 'true');
+      if (animId) { cancelAnimationFrame(animId); animId = null; }
+    }
+
+    openBtn.addEventListener('click', openGraph);
+    if (closeBtn) closeBtn.addEventListener('click', closeGraph);
+    modal.addEventListener('click', function (e) { if (e.target === modal) closeGraph(); });
+    if (localBtn) {
+      localBtn.addEventListener('click', function () {
+        localOnly = !localOnly;
+        localBtn.classList.toggle('active', localOnly);
+        applyFilter();
+      });
+    }
+    window.addEventListener('resize', function () {
+      if (!modal.classList.contains('hidden')) resizeCanvas();
+    });
+  })();
+</script>
+</body>
 </html>
 
 
