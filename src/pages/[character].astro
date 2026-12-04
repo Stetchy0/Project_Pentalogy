@@ -349,6 +349,13 @@ const Content = rendered?.Content;
       <section class="character-playlist-section">
         <h2>Character Playlist</h2>
         <iframe class="spotify-embed" src={playlistEmbedUrl} width="100%" height="352" frameborder="0" allow="autoplay; clipboard-write; encrypted-media; fullscreen; picture-in-picture" loading="lazy" title={`${info.character} Spotify Playlist`}></iframe>
+        {info.playlist?.trim() && (
+          <p class="spotify-fallback">
+            <a href={info.playlist.trim()} target="_blank" rel="noopener noreferrer">
+              Open Playlist in Spotify ↗
+            </a>
+          </p>
+        )}
       </section>
     )}
 
@@ -573,5 +580,10 @@ const Content = rendered?.Content;
     font-weight: 600;
     color: var(--text-muted, #574e43);
     background: rgba(0, 0, 0, 0.04);
+  }
+  .spotify-fallback {
+    margin: 0.65rem 0 0 0;
+    text-align: center;
+    font-size: 0.85rem;
   }
 </style>
