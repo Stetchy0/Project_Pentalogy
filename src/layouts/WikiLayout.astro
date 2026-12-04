@@ -200,7 +200,11 @@ if (fs.existsSync(coreCsvPath)) {
   });
 }
 
+const toTitleCase = (s: string) =>
+  s.trim().replace(/(^|[\s\-_'"(])([a-z])/g, (_, sep, ch) => sep + ch.toUpperCase());
+
 const characters = Array.from(validCharsMap.values())
+  .map((name) => toTitleCase(name))
   .sort((a, b) => a.localeCompare(b))
   .map((name) => ({
     name,

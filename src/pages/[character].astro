@@ -179,7 +179,7 @@ export async function getStaticPaths() {
   };
 
   return coreData.map((row: any) => {
-    const charName = row.character.trim();
+    const charName = row.character.trim().replace(/(^|[\s\-_'"(])([a-z])/g, (_: string, sep: string, ch: string) => sep + ch.toUpperCase());
     const slug = charName.toLowerCase().replace(/\s+/g, '-');
     const bioEntry = bioEntries.find((b) => b.id.replace(/\.md$/i, '').trim().toLowerCase() === charName.toLowerCase());
     const portraits = findAllPortraits(charName);
@@ -207,7 +207,7 @@ export async function getStaticPaths() {
     const groupedRelations: Record<string, { name: string; slug: string; thumb: string }[]> = {};
     relData.forEach((rel: any) => {
       if (rel.character_b?.trim().toLowerCase() === charName.toLowerCase()) {
-        const otherName = rel.character_a?.trim();
+        const otherName = rel.character_a?.trim().replace(/(^|[\s\-_'"(])([a-z])/g, (_: string, sep: string, ch: string) => sep + ch.toUpperCase());
         const role = rel.relation?.trim();
         if (otherName && role) {
           if (!groupedRelations[role]) groupedRelations[role] = [];

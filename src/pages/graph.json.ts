@@ -7,10 +7,17 @@ export async function GET() {
   const edgeSet = new Set<string>();
   const edges: { source: string; target: string }[] = [];
 
+  const toTitleCase = (str: string) =>
+    str.trim().replace(/(^|[\s\-_'"(])([a-z])/g, (_, sep, ch) => sep + ch.toUpperCase());
+
   const addNode = (url: string, label: string, group: 'character' | 'wiki') => {
     const clean = url.split('#')[0].replace(/\/$/, '').toLowerCase() || '/';
-    if (!nodesMap.has(clean)) {
-      nodesMap.set(clean, { id: clean, label, group });
+    const formattedLabel = toTitleCase(label);
+    const existing = nodesMap.get(clean);
+    if (!existing) {
+      nodesMap.set(clean, { id: clean, label: formattedLabel, group });
+    } else if (existing.label === existing.label.toLowerCase() && formattedLabel !== existing.label) {
+      existing.label = formattedLabel;
     }
   };
 
