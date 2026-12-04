@@ -1154,6 +1154,81 @@ for (const entry of filteredEntries) {
       zoom = Math.max(0.25, Math.min(3.5, zoom * factor));
     }, { passive: false });
 
+    var pinchStartDist = 0;
+    var pinchStartZoom = 1;
+
+    function getTouchDist(t1, t2) {
+      var dx = t1.clientX - t2.clientX;
+      var dy = t1.clientY - t2.clientY;
+      return Math.sqrt(dx * dx + dy * dy);
+    }
+
+    canvas.addEventListener('touchstart', function (e) {
+      e.preventDefault();
+      dragMoved = false;
+      if (e.touches.length === 2) {
+        draggingNode = null;
+        isPanning = false;
+        pinchStartDist = getTouchDist(e.touches[0], e.touches[1]);
+        pinchStartZoom = zoom;
+      } else if (e.touches.length === 1) {
+        var t = e.touches[0];
+        var pt = screenToWorld(t.clientX, t.clientY);
+        var hit = findNodeAt(pt.x, pt.y);
+        hoveredNode = hit;
+        if (hit) {
+          draggingNode = hit;
+        } else {
+          isPanning = true;
+          panStartX = t.clientX - panX;
+          panStartY = t.clientY - panY;
+        }
+      }
+    }, { passive: false });
+
+    canvas.addEventListener('touchmove', function (e) {
+      e.preventDefault();
+      if (e.touches.length === 2 && pinchStartDist > 0) {
+        dragMoved = true;
+        var newDist = getTouchDist(e.touches[0], e.touches[1]);
+        var midX = (e.touches[0].clientX + e.touches[1].clientX) / 2;
+        var midY = (e.touches[0].clientY + e.touches[1].clientY) / 2;
+        var rect = canvas.getBoundingClientRect();
+        var mx = midX - rect.left;
+        var my = midY - rect.top;
+        var nextZoom = Math.max(0.25, Math.min(3.5, pinchStartZoom * (newDist / pinchStartDist)));
+        var ratio = nextZoom / zoom;
+        panX = mx - (mx - panX) * ratio;
+        panY = my - (my - panY) * ratio;
+        zoom = nextZoom;
+      } else if (e.touches.length === 1) {
+        var t = e.touches[0];
+        var pt = screenToWorld(t.clientX, t.clientY);
+        if (draggingNode) {
+          dragMoved = true;
+          draggingNode.x = pt.x;
+          draggingNode.y = pt.y;
+          draggingNode.vx = 0;
+          draggingNode.vy = 0;
+        } else if (isPanning) {
+          dragMoved = true;
+          panX = t.clientX - panStartX;
+          panY = t.clientY - panStartY;
+        }
+      }
+    }, { passive: false });
+
+    canvas.addEventListener('touchend', function (e) {
+      if (draggingNode && !dragMoved && e.touches.length === 0) {
+        window.location.href = draggingNode.id;
+      }
+      if (e.touches.length === 0) {
+        draggingNode = null;
+        isPanning = false;
+        pinchStartDist = 0;
+      }
+    });
+
     function openGraph() {
       modal.classList.remove('hidden');
       modal.setAttribute('aria-hidden', 'false');
@@ -1416,6 +1491,81 @@ for (const entry of filteredEntries) {
       panY = my - (my - panY) * factor;
       zoom = Math.max(0.25, Math.min(3.5, zoom * factor));
     }, { passive: false });
+
+    var pinchStartDist = 0;
+    var pinchStartZoom = 1;
+
+    function getTouchDist(t1, t2) {
+      var dx = t1.clientX - t2.clientX;
+      var dy = t1.clientY - t2.clientY;
+      return Math.sqrt(dx * dx + dy * dy);
+    }
+
+    canvas.addEventListener('touchstart', function (e) {
+      e.preventDefault();
+      dragMoved = false;
+      if (e.touches.length === 2) {
+        draggingNode = null;
+        isPanning = false;
+        pinchStartDist = getTouchDist(e.touches[0], e.touches[1]);
+        pinchStartZoom = zoom;
+      } else if (e.touches.length === 1) {
+        var t = e.touches[0];
+        var pt = screenToWorld(t.clientX, t.clientY);
+        var hit = findNodeAt(pt.x, pt.y);
+        hoveredNode = hit;
+        if (hit) {
+          draggingNode = hit;
+        } else {
+          isPanning = true;
+          panStartX = t.clientX - panX;
+          panStartY = t.clientY - panY;
+        }
+      }
+    }, { passive: false });
+
+    canvas.addEventListener('touchmove', function (e) {
+      e.preventDefault();
+      if (e.touches.length === 2 && pinchStartDist > 0) {
+        dragMoved = true;
+        var newDist = getTouchDist(e.touches[0], e.touches[1]);
+        var midX = (e.touches[0].clientX + e.touches[1].clientX) / 2;
+        var midY = (e.touches[0].clientY + e.touches[1].clientY) / 2;
+        var rect = canvas.getBoundingClientRect();
+        var mx = midX - rect.left;
+        var my = midY - rect.top;
+        var nextZoom = Math.max(0.25, Math.min(3.5, pinchStartZoom * (newDist / pinchStartDist)));
+        var ratio = nextZoom / zoom;
+        panX = mx - (mx - panX) * ratio;
+        panY = my - (my - panY) * ratio;
+        zoom = nextZoom;
+      } else if (e.touches.length === 1) {
+        var t = e.touches[0];
+        var pt = screenToWorld(t.clientX, t.clientY);
+        if (draggingNode) {
+          dragMoved = true;
+          draggingNode.x = pt.x;
+          draggingNode.y = pt.y;
+          draggingNode.vx = 0;
+          draggingNode.vy = 0;
+        } else if (isPanning) {
+          dragMoved = true;
+          panX = t.clientX - panStartX;
+          panY = t.clientY - panStartY;
+        }
+      }
+    }, { passive: false });
+
+    canvas.addEventListener('touchend', function (e) {
+      if (draggingNode && !dragMoved && e.touches.length === 0) {
+        window.location.href = draggingNode.id;
+      }
+      if (e.touches.length === 0) {
+        draggingNode = null;
+        isPanning = false;
+        pinchStartDist = 0;
+      }
+    });
 
     function openGraph() {
       modal.classList.remove('hidden');
