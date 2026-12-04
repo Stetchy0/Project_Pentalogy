@@ -737,24 +737,31 @@ for (const entry of filteredEntries) {
   (function () {
     function initMenu() {
       var btn = document.getElementById('mobile-menu-btn');
-      var sidebar = document.querySelector('.�)"-sidebar, .sidebar, aside, nav.sidebar');
+      var sidebar = document.getElementById('wiki-sidebar');
       var backdrop = document.getElementById('mobile-nav-backdrop');
       if (!btn || !sidebar) return;
-      function close() {
+
+      function closeMenu() {
         sidebar.classList.remove('open');
         if (backdrop) backdrop.classList.remove('open');
         btn.setAttribute('aria-expanded', 'false');
       }
+
       btn.onclick = function (e) {
         e.preventDefault();
-        var open = sidebar.classList.toggle('open');
-        if (backdrop) backdrop.classList.toggle('open', open);
-        btn.setAttribute('aria-expanded', String(open));
+        var isOpen = sidebar.classList.toggle('open');
+        if (backdrop) backdrop.classList.toggle('open', isOpen);
+        btn.setAttribute('aria-expanded', String(isOpen));
       };
-      if (backdrop) backdrop.onclick = close;
+
+      if (backdrop) backdrop.onclick = closeMenu;
+
       var links = sidebar.querySelectorAll('a');
-      for (var i = 0; i < links.length; i++) { links[i].addEventListener('click', close); }
+      for (var i = 0; i < links.length; i++) {
+        links[i].addEventListener('click', closeMenu);
+      }
     }
+
     if (document.readyState === 'loading') {
       document.addEventListener('DOMContentLoaded', initMenu);
     } else {
