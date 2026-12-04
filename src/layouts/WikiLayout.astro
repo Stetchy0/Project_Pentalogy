@@ -280,13 +280,16 @@ for (const entry of filteredEntries) {
             {splashEntries[0].text}
           </a>
         </div>
-        <input
+        <div class="search-bar-row">
+          <input
           type="search"
           id="sidebar-search"
           class="sidebar-search"
           placeholder="Filter pages..."
           aria-label="Filter pages"
         />
+          <button type="button" id="open-graph-btn" class="graph-open-btn" title="Open Interactive Graph" aria-label="Open Interactive Graph">&#9673; Graph</button>
+        </div>
       </div>
 
       <nav class="sidebar-nav" id="sidebar-nav">
